@@ -49,13 +49,14 @@
           round
           block
           color="linear-gradient(135deg, #ff6b6b, #ff5000)"
-          :loading="grabbing"
+          :loading="grabbing || grabState === 'QUEUEING'"
+          :disabled="grabState === 'QUEUEING'"
           @click="onGrab"
         >
-          立即抢购 ¥{{ detail.price }}
+          {{ grabState === 'QUEUEING' ? '排队中…' : '立即抢购 ¥' + detail.price }}
         </van-button>
         <van-button v-else round block color="linear-gradient(135deg, #ffc300, #ffb300)" @click="onCheckout">
-          已放入购物车 · 去结算
+          {{ grabState === 'SUCCESS' ? '抢购成功 · 查看订单' : '已放入购物车 · 去结算' }}
         </van-button>
       </div>
     </div>
@@ -63,26 +64,29 @@
 </template>
 
 <script setup>
-// 秒杀弹层：倒计时 600s 周期（打开即重置）；抢购成功把等价菜品真实加购（对应店铺第一个在售菜品）
+// 神抢手弹层：服务端时间倒计时 + 真实接口抢购 + WebSocket 结果（轮询兜底）
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { showToast, showSuccessToast } from 'vant'
-import { getFlashSale, getFlashDetail, grabFlash } from '../../mock/userMock'
 import { useLock } from '../../composables/useLock'
-import { useCartStore } from '../../stores/cart'
+import { useFlashWs } from '../../composables/useFlashWs'
 import { useRouter } from 'vue-router'
 import api from '../../api'
 
 const router = useRouter()
-const cartStore = useCartStore()
 const { locked: grabbing, run } = useLock()
-
 const show = defineModel({ type: Boolean, default: false })
 
 const items = ref([])
 const detail = ref(null)
 const activeId = ref(0)
-const remain = ref(600)
+const remain = ref(0)
+const grabState = ref('') // '' | QUEUEING | SUCCESS | FAILED
+const orderNo = ref('')
+const baseStock = ref({}) // itemId -> 首次加载的剩余，用于算 sold
+let endAtMs = 0
 let timer = null
+let pollTimer = null
+let fallbackTimer = null
 
 const countdownText = computed(() => {
   const m = String(Math.floor(remain.value / 60)).padStart(2, '0')
@@ -97,67 +101,134 @@ const stockPercent = computed(() => {
   return Math.min(100, Math.round((detail.value.sold / total) * 100))
 })
 
+const buildDetail = (f) => ({
+  id: f.id,
+  name: f.name,
+  price: f.price,
+  originPrice: f.originPrice,
+  tag: '限时秒杀',
+  shopId: f.shopId,
+  colors: ['#ff8a00', '#ffc300'],
+  emoji: f.emoji,
+  stock: f.remaining,
+  sold: Math.max(0, (baseStock.value[f.id] ?? f.remaining) - f.remaining),
+  grabbed: false
+})
+
 const selectItem = async (f) => {
   activeId.value = f.id
-  detail.value = await getFlashDetail(f.id)
+  detail.value = buildDetail(f)
+  grabState.value = ''
+  orderNo.value = ''
+}
+
+const loadItems = async () => {
+  try {
+    const list = (await api.flashActivities()) || []
+    items.value = list.map((m, i) => {
+      if (baseStock.value[m.itemId] === undefined) baseStock.value[m.itemId] = m.remaining
+      return {
+        id: m.itemId,
+        name: m.itemName,
+        price: m.flashPrice,
+        originPrice: m.originPrice,
+        shopId: m.shopId,
+        dishId: m.dishId,
+        remaining: m.remaining,
+        endAt: m.endAt,
+        emoji: ['🍜', '🍔', '🍟', '🥤'][i % 4]
+      }
+    })
+    const first = items.value[0]
+    endAtMs = first && first.endAt ? new Date(first.endAt).getTime() : Date.now() + 600000
+    const cur = items.value.find((x) => x.id === activeId.value) || first
+    if (cur) await selectItem(cur)
+  } catch (e) {
+    showToast('秒杀活动加载失败')
+  }
+}
+
+const tick = () => {
+  remain.value = Math.max(0, Math.floor((endAtMs - Date.now()) / 1000))
+}
+
+// WS 只是加速通知；权威状态在 flash:result 缓存里，断连时靠轮询兜底
+const { connect } = useFlashWs((msg) => {
+  if (grabState.value !== 'QUEUEING') return
+  handleResult(msg.status, msg.orderNo)
+})
+
+const handleResult = (status, no) => {
+  clearTimeout(fallbackTimer)
+  clearTimeout(pollTimer)
+  if (status === 'SUCCESS') {
+    grabState.value = 'SUCCESS'
+    orderNo.value = no || ''
+    if (detail.value) detail.value.grabbed = true
+    showSuccessToast('抢购成功，订单已生成')
+  } else if (status === 'FAILED') {
+    grabState.value = 'FAILED'
+    if (detail.value) detail.value.grabbed = false
+    showToast('下单失败，库存已回补，可重试')
+  }
+}
+
+const startPoll = (token) => {
+  let n = 0
+  const poll = async () => {
+    if (grabState.value !== 'QUEUEING') return
+    try {
+      const r = await api.flashResult(token)
+      if (r.status === 'SUCCESS' || r.status === 'FAILED') {
+        handleResult(r.status, r.orderNo)
+        return
+      }
+    } catch (ignored) {}
+    if (++n < 30) pollTimer = setTimeout(poll, 1000)
+  }
+  poll()
 }
 
 const onGrab = () => {
   run(async () => {
     if (!detail.value) return
-    if (remain.value <= 0) {
-      showToast('秒杀已结束')
-      return
-    }
-    const res = grabFlash(detail.value.id)
-    if (!res.ok) {
-      showToast(res.msg)
-      return
-    }
-    // 真实加购：取对应店铺第一个在售菜品作为秒杀等价菜品（保证结算流程真实可走）
+    if (remain.value <= 0) { showToast('秒杀已结束'); return }
+    let addressId = null
     try {
-      const dishList = (await api.dishes(detail.value.shopId)) || []
-      const dish = dishList.find((d) => !d.soldOut) || dishList[0]
-      if (dish) {
-        cartStore.add({
-          dishId: dish.id,
-          name: dish.name,
-          price: dish.price,
-          image: dish.image,
-          num: 1,
-          shopId: detail.value.shopId
-        })
-      }
-    } catch (e) {
-      // 加购失败不影响抢购结果提示
+      const addrs = (await api.addressList()) || []
+      addressId = addrs[0]?.id || null
+    } catch (ignored) {}
+    const res = await api.flashGrab(detail.value.id, addressId)
+    if (res.status === 'REJECTED') {
+      showToast(res.msg || '抢购失败')
+      return
     }
-    showSuccessToast(res.msg)
-    detail.value = await getFlashDetail(detail.value.id)
+    grabState.value = 'QUEUEING'
+    showToast('已获得资格，正在排队下单…')
+    connect()
+    clearTimeout(fallbackTimer)
+    fallbackTimer = setTimeout(() => {
+      if (grabState.value === 'QUEUEING') startPoll(res.token)
+    }, 3000)
   })
 }
 
 const onCheckout = () => {
-  show.value = false
-  if (detail.value) {
-    router.push('/user/shop/' + detail.value.shopId)
+  if (grabState.value === 'QUEUEING') {
+    showToast('订单正在生成中，请稍候')
+    return
   }
+  show.value = false
+  if (orderNo.value) router.push('/user/order/' + orderNo.value)
+  else if (detail.value) router.push('/user/shop/' + detail.value.shopId)
 }
 
 watch(show, (v) => {
   if (v) {
-    remain.value = 600
+    tick()
     if (timer) clearInterval(timer)
-    timer = setInterval(() => {
-      remain.value = remain.value > 0 ? remain.value - 1 : 0
-    }, 1000)
-    if (!items.value.length) {
-      getFlashSale().then(async (d) => {
-        items.value = d
-        if (d.length) await selectItem(d[0])
-      })
-    } else if (!detail.value && items.value.length) {
-      selectItem(items.value[0])
-    }
+    timer = setInterval(tick, 1000)
+    loadItems()
   } else if (timer) {
     clearInterval(timer)
     timer = null
@@ -166,6 +237,8 @@ watch(show, (v) => {
 
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
+  clearTimeout(pollTimer)
+  clearTimeout(fallbackTimer)
 })
 </script>
 

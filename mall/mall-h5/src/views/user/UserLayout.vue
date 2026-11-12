@@ -1,6 +1,6 @@
 <template>
   <!-- 用户端布局壳：4 Tab 底部导航（外卖/神券/订单/我的），订单 Tab 带进行中角标，30s 轮询刷新 -->
-  <div class="user-layout">
+  <div class="user-layout app-canvas">
     <!-- keep-alive：Tab 切换不丢状态/滚动位置；组件名由各 Tab 页 defineOptions 注册 -->
     <router-view v-slot="{ Component }">
       <keep-alive include="UserHome,UserCoupons,UserOrders,UserMe">

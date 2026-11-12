@@ -186,6 +186,40 @@ public class OrderService {
      * ① 幂等前置（事务外）② 远程校验/重算（事务外，带超时）③ 独立事务落库 ④ 提交后发事件
      */
     public Map<String, Object> create(Long userId, CreateOrderDTO dto) {
+        // 安全：flash 标记只允许内部 createFlashOrder 设置，普通下单入口一律清空，
+        // 防止客户端伪造 activityId / flashPrice 走秒杀价
+        dto.setFlashActivityId(null);
+        dto.setFlashItemId(null);
+        dto.setFlashPrice(null);
+        return createInternal(userId, dto, null);
+    }
+
+    /**
+     * 秒杀落单：item 由 FlashOrderProcessor 从 t_flash_item 读出后传入，
+     * 价格只认 DB 快照，不信任 MQ payload 与客户端。
+     */
+    public Map<String, Object> createFlashOrder(Long userId,
+                                                com.carl.mall.order.flash.entity.FlashItem item,
+                                                Long addressId, String txId) {
+        if (item == null || item.getStatus() == null || item.getStatus() != 1) {
+            throw new BizException("秒杀商品不存在或已下架");
+        }
+        CreateOrderDTO dto = new CreateOrderDTO();
+        dto.setShopId(item.getShopId());
+        dto.setAddressId(addressId);
+        dto.setIdempotentKey(txId);
+        CreateOrderDTO.ItemDTO it = new CreateOrderDTO.ItemDTO();
+        it.setDishId(item.getDishId());
+        it.setNum(1);
+        dto.setItems(List.of(it));
+        dto.setDeliveryType("DELIVERY");
+        dto.setFlashActivityId(item.getActivityId());
+        dto.setFlashItemId(item.getId());
+        dto.setFlashPrice(item.getFlashPrice());
+        return createInternal(userId, dto, item.getFlashPrice());
+    }
+
+    private Map<String, Object> createInternal(Long userId, CreateOrderDTO dto, BigDecimal priceOverride) {
         // 1. 幂等：已存在则直接返回（必须在远程调用之前，避免重复浪费）
         String idempotentKey = "idempotent:" + dto.getIdempotentKey();
         String cached = cacheService.get(idempotentKey);
@@ -268,7 +302,8 @@ public class OrderService {
         }
         // 自提免配送费；外卖沿用配置的 deliveryFee
         BigDecimal fee = pickup ? BigDecimal.ZERO : deliveryFee;
-        BigDecimal total = itemsTotal.add(fee);
+        // 秒杀单：总额直接取活动快照价（已含配送），不走菜品原价累加
+        BigDecimal total = priceOverride != null ? priceOverride : itemsTotal.add(fee);
         BigDecimal payAmount = total;
 
         // 5. 独立事务落库（远程调用已全部完成，事务只包本地写）。
@@ -309,6 +344,9 @@ public class OrderService {
         order.setTableware(dto.getTableware() == null ? 0 : dto.getTableware());
         order.setExpectTime(dto.getExpectTime());
         order.setUniqToken(idempotentKey);
+        order.setActivityId(dto.getFlashActivityId());
+        order.setFlashItemId(dto.getFlashItemId());
+        order.setFlashPrice(dto.getFlashPrice());
         try {
             orderMapper.insert(order);
         } catch (DuplicateKeyException e) {

@@ -40,6 +40,12 @@ public class CreateOrderDTO {
     /** 配送方式：DELIVERY 外卖配送（默认）/ PICKUP 到店自提；空值按 DELIVERY 兼容旧调用 */
     private String deliveryType;
 
+    // ===== 内部字段：仅秒杀 createFlashOrder 可设置 =====
+    // create() 入口会强制清空，防止客户端伪造活动ID / 秒杀价走普通下单接口
+    private Long flashActivityId;
+    private Long flashItemId;
+    private java.math.BigDecimal flashPrice;
+
     /**
      * 下单菜品项
      */

@@ -34,6 +34,7 @@ import AdminDispatch from '../views/admin/Dispatch.vue'
 const AdminDashboard = () => import('../views/admin/DataDashboard.vue')
 const AdminReviewManage = () => import('../views/admin/ReviewManage.vue')
 const AdminSimulation = () => import('../views/admin/SimulationCompare.vue')
+const AdminFlashManage = () => import('../views/admin/FlashManage.vue')
 // 403 页面
 import Forbidden from '../views/Forbidden.vue'
 // 门户页与商家端页面：懒加载（商家端由业务侧同步开发）
@@ -120,7 +121,8 @@ const routes = [
       { path: 'orders', component: AdminOrders, meta: { title: '订单监控' } },
       { path: 'reviews', component: AdminReviewManage, meta: { title: '评价管理' } },
       { path: 'dispatch', component: AdminDispatch, meta: { title: '派单管理' } },
-      { path: 'simulation', component: AdminSimulation, meta: { title: '策略仿真对比' } }
+      { path: 'simulation', component: AdminSimulation, meta: { title: '策略仿真对比' } },
+      { path: 'flash', component: AdminFlashManage, meta: { title: '神抢手活动' } }
     ]
   },
   // ===== 403 =====

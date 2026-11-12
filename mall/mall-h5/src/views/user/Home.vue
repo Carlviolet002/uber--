@@ -154,7 +154,6 @@ import {
   setCurrentAddress,
   getHotWords,
   getKingkong,
-  getFlashSale,
   getCategories,
   getDealProducts
 } from '../../mock/userMock'
@@ -180,8 +179,9 @@ const activeCat = ref('全部')
 const listTab = ref('near')
 const flashShow = ref(false)
 
-// 神抢手倒计时：10 分钟周期
-const remain = ref(600)
+// 神抢手倒计时：以服务端活动结束时间为准，不再本地 600s 循环
+const remain = ref(0)
+let flashEndAt = 0
 const countdown = computed(() => {
   const m = String(Math.floor(remain.value / 60)).padStart(2, '0')
   const s = String(remain.value % 60).padStart(2, '0')
@@ -190,6 +190,7 @@ const countdown = computed(() => {
 
 let clockTimer = null
 let wordTimer = null
+let countTimer = null
 let loaded = false
 
 // 列表过滤：关键字 + 当前 tab（特价=哈希一半店铺）+ 横向分类
@@ -286,10 +287,10 @@ onMounted(async () => {
   }
   tick()
   clockTimer = setInterval(tick, 1000)
-  const tickCount = () => {
-    remain.value = remain.value > 0 ? remain.value - 1 : 600
-  }
-  setInterval(tickCount, 1000)
+  // 保存句柄并在卸载时清理，修掉原 tickCount 定时器泄漏
+  countTimer = setInterval(() => {
+    remain.value = flashEndAt ? Math.max(0, Math.floor((flashEndAt - Date.now()) / 1000)) : 0
+  }, 1000)
 
   // 数据加载（仅首次）
   if (!loaded) {
@@ -299,7 +300,18 @@ onMounted(async () => {
     }
     loadShops()
     getKingkong().then((d) => (kingkong.value = d))
-    getFlashSale().then((d) => (flashItems.value = d))
+    api.flashActivities().then((d) => {
+      const list = d || []
+      if (list.length && list[0].endAt) flashEndAt = new Date(list[0].endAt).getTime()
+      flashItems.value = list.map((m, i) => ({
+        id: m.itemId,
+        name: m.itemName,
+        price: m.flashPrice,
+        originPrice: m.originPrice,
+        tag: '限时秒杀',
+        emoji: ['🍜', '🍔', '🍟', '🥤'][i % 4]
+      }))
+    }).catch(() => {})
     getCategories().then((d) => (categories.value = d))
     getDealProducts().then((d) => (dealProducts.value = d))
     loadAddresses()
@@ -326,6 +338,7 @@ onActivated(() => {
 onBeforeUnmount(() => {
   if (clockTimer) clearInterval(clockTimer)
   if (wordTimer) clearInterval(wordTimer)
+  if (countTimer) clearInterval(countTimer)
 })
 </script>
 

@@ -1,6 +1,6 @@
 <template>
   <!-- 商家端布局壳：白底品牌条 + 页面内容 + 底部 5 Tab 导航（订单/消息/店铺/推广/我的） -->
-  <div class="shop-layout">
+  <div class="shop-layout app-canvas">
     <!-- 顶部白底品牌条 -->
     <div class="shop-header">
       <div class="header-left" @click="router.push('/shop/home')">

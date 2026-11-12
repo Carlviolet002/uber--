@@ -1,0 +1,25 @@
+# ===== 运行时日志 =====
+*.log
+*_run.log
+nacos_start.log
+order-delay*.log
+smoke-verify.log
+
+# ===== 构建/部署产物 =====
+jar/
+target/
+node_modules/
+*.class
+
+# ===== 临时/缓存 =====
+.history/
+.tmpfm/
+nul
+temp.cmd
+
+# ===== 备份 =====
+*.bak
+
+# ===== IDE/OS =====
+.idea/
+.DS_Store

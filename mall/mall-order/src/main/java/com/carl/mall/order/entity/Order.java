@@ -29,6 +29,15 @@ public class Order {
 
     private Long shopId;
 
+    /** 秒杀活动ID（NULL=普通订单），阶段 3 落单时写入 */
+    private Long activityId;
+
+    /** 秒杀成交价快照，落单金额按此价而非菜品原价 */
+    private BigDecimal flashPrice;
+
+    /** 秒杀报名项ID（NULL=普通订单） */
+    private Long flashItemId;
+
     /** 送达地址经度（快照） */
     private Double addressLng;
 
