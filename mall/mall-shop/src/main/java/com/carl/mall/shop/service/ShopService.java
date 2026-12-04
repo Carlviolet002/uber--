@@ -191,6 +191,7 @@ public class ShopService {
         vo.setLng(shop.getLng());
         vo.setLat(shop.getLat());
         vo.setPhone(shop.getPhone());
+        vo.setCategoryName(shop.getCategoryName());
         vo.setStatus(shop.getStatus());
         return vo;
     }

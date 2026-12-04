@@ -56,6 +56,10 @@
           确认送达
         </van-button>
       </div>
+      <!-- 订单群聊：骑手接单后进入该订单群（USER/SHOP/RIDER 三方同群） -->
+      <div class="ops">
+        <van-button round block type="default" @click="goChat">进入订单群聊</van-button>
+      </div>
     </template>
   </div>
 </template>
@@ -70,6 +74,9 @@ import api from '../../api'
 const router = useRouter()
 const route = useRoute()
 const orderNo = route.params.no
+
+// 进入订单群：只带 orderNo（一单一群，无需 peerType）
+const goChat = () => router.push({ path: '/rider/chat', query: { orderNo } })
 
 const detail = ref(null)
 const acting = ref(false)

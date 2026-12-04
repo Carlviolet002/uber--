@@ -46,25 +46,40 @@
         </div>
         <span class="flash-more" @click="flashShow = true">更多 ›</span>
       </div>
-      <div class="flash-grid">
-        <div
-          v-for="f in flashItems"
-          :key="f.id"
-          class="flash-card"
-          :style="{ background: 'linear-gradient(135deg,' + f.colors[0] + ',' + f.colors[1] + ')' }"
-          @click="flashShow = true"
-        >
-          <div class="flash-emoji">{{ f.emoji }}</div>
-          <div class="flash-info">
-            <div class="flash-name">{{ f.name }}</div>
-            <div class="flash-price-row">
-              <span class="flash-price">¥{{ f.price }}</span>
-              <span class="flash-origin">¥{{ f.originPrice }}</span>
-              <span class="flash-guarantee">{{ f.tag }}</span>
+      <div v-if="flashItems.length === 0" class="flash-empty">暂无进行中的秒杀活动</div>
+      <van-swipe
+        v-else
+        class="flash-swipe"
+        :autoplay="3500"
+        :loop="flashItems.length > 1"
+        indicator-color="#ff5000"
+        @change="onFlashSlide"
+      >
+        <van-swipe-item v-for="f in flashItems" :key="f.id">
+          <div
+            class="flash-card"
+            :style="{ background: 'linear-gradient(135deg,' + f.colors[0] + ',' + f.colors[1] + ')' }"
+            @click="flashShow = true"
+          >
+            <div class="flash-emoji">{{ f.emoji }}</div>
+            <div class="flash-info">
+              <div class="flash-name">{{ f.name }}</div>
+              <div class="flash-price-row">
+                <span class="flash-price">¥{{ f.price }}</span>
+                <span class="flash-origin">¥{{ f.originPrice }}</span>
+                <span class="flash-guarantee">{{ f.tag }}</span>
+              </div>
+              <!-- 真实库存进度：已售 / 总量 -->
+              <div class="flash-stock">
+                <div class="flash-stock-bar">
+                  <div class="flash-stock-fill" :style="{ width: f.stockPercent + '%' }"></div>
+                </div>
+                <span class="flash-stock-text">已抢 {{ f.sold || 0 }} 件 · 剩 {{ f.stock ?? 0 }} 件</span>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
+        </van-swipe-item>
+      </van-swipe>
     </div>
 
     <!-- 附近商家 / 特价外卖 -->
@@ -134,7 +149,7 @@
     />
 
     <!-- 神抢手秒杀弹层 -->
-    <FlashSalePopup v-model="flashShow" />
+    <FlashSalePopup v-model="flashShow" :activity-id="flashActivityId" />
   </div>
 </template>
 
@@ -149,6 +164,11 @@ import BaseEmpty from '../../components/user/BaseEmpty.vue'
 import FlashSalePopup from '../../components/user/FlashSalePopup.vue'
 import { useShopList } from '../../composables/useShopList'
 import { useLocationStore } from '../../stores/location'
+import {
+  connectFlashWs,
+  subscribeFlashItem,
+  onFlashStock
+} from '../../composables/useFlashWs'
 import {
   getCurrentAddress,
   setCurrentAddress,
@@ -178,10 +198,76 @@ const dealProducts = ref([])
 const activeCat = ref('全部')
 const listTab = ref('near')
 const flashShow = ref(false)
+const flashActivityId = ref(null)
 
-// 神抢手倒计时：以服务端活动结束时间为准，不再本地 600s 循环
-const remain = ref(0)
-let flashEndAt = 0
+// 神抢手展示用装饰（emoji + 渐变底色），按索引稳定生成
+const FLASH_EMOJIS = ['🍔', '🍗', '🧋', '🍰', '🍜', '🍱', '🍕', '🥤']
+const FLASH_GRADS = [
+  ['#FFE082', '#FFA726'], ['#B3E5FC', '#4FC3F7'], ['#FFCDD2', '#EF9A9A'],
+  ['#DCEDC8', '#AED581'], ['#F8BBD0', '#F06292'], ['#C5CAE9', '#7986CB'],
+  ['#FFE0B2', '#FFB74D'], ['#D1C4E9', '#9575CD']
+]
+
+// 神抢手：动静分离
+//   静态层 → /api/flash/menu（CDN 可缓存，菜品名/价格/限购/总数）
+//   动态层 → WS 订阅实时库存，回调覆盖 stock/sold/进度条
+// 菜单里 stock 初始为 total（乐观占位），WS 连上后「订阅即推」会立即纠正为真实库存。
+let homeStockOff = null // 本页库存回调注销函数（配合 WS 多订阅机制）
+
+const loadFlash = async () => {
+  try {
+    const acts = await api.flashActivities()
+    if (acts && acts.length) {
+      const act = acts[0]
+      flashActivityId.value = act.id
+      const list = (await api.flashMenu(act.id)) || []
+      flashItems.value = list.map((it, i) => {
+        const total = it.total || 0
+        return {
+          id: it.id,
+          name: it.dishName || '秒杀菜品',
+          price: it.flashPrice,
+          originPrice: it.originPrice,
+          tag: '限时秒杀',
+          emoji: FLASH_EMOJIS[i % FLASH_EMOJIS.length],
+          colors: FLASH_GRADS[i % FLASH_GRADS.length],
+          stock: total,           // 乐观占位，等 WS 订阅即推纠正
+          sold: 0,
+          total,
+          stockPercent: 0
+        }
+      })
+      // 连接 WS 并订阅所有活动项的实时库存（单例，重复调用安全）
+      bindFlashStock()
+      connectFlashWs()
+      flashItems.value.forEach((it) => subscribeFlashItem(it.id))
+    }
+  } catch (e) {
+    // WS 未连上也不影响静态菜单展示；库存保持乐观占位
+    flashItems.value = []
+  }
+}
+
+// 监听库存推送：实时更新 stock/sold/进度条
+// 后端「订阅即推」保证连上后立刻拿到一次当前库存；之后每次抢购推送增量更新。
+function bindFlashStock() {
+  if (homeStockOff) return
+  homeStockOff = onFlashStock((itemId, stock) => {
+    const it = flashItems.value.find((x) => x.id === itemId)
+    if (!it) return
+    it.stock = stock
+    it.sold = Math.max(0, (it.total || 0) - stock)
+    it.stockPercent = it.total > 0
+      ? Math.min(100, Math.round(((it.total - stock) / it.total) * 100)) : 0
+  })
+}
+
+// 神抢手滑动窗口：记录当前项（弹层互动扩展点）
+const flashActive = ref(0)
+const onFlashSlide = (index) => { flashActive.value = index }
+
+// 神抢手倒计时：10 分钟周期
+const remain = ref(600)
 const countdown = computed(() => {
   const m = String(Math.floor(remain.value / 60)).padStart(2, '0')
   const s = String(remain.value % 60).padStart(2, '0')
@@ -190,7 +276,6 @@ const countdown = computed(() => {
 
 let clockTimer = null
 let wordTimer = null
-let countTimer = null
 let loaded = false
 
 // 列表过滤：关键字 + 当前 tab（特价=哈希一半店铺）+ 横向分类
@@ -287,10 +372,10 @@ onMounted(async () => {
   }
   tick()
   clockTimer = setInterval(tick, 1000)
-  // 保存句柄并在卸载时清理，修掉原 tickCount 定时器泄漏
-  countTimer = setInterval(() => {
-    remain.value = flashEndAt ? Math.max(0, Math.floor((flashEndAt - Date.now()) / 1000)) : 0
-  }, 1000)
+  const tickCount = () => {
+    remain.value = remain.value > 0 ? remain.value - 1 : 600
+  }
+  setInterval(tickCount, 1000)
 
   // 数据加载（仅首次）
   if (!loaded) {
@@ -300,18 +385,7 @@ onMounted(async () => {
     }
     loadShops()
     getKingkong().then((d) => (kingkong.value = d))
-    api.flashActivities().then((d) => {
-      const list = d || []
-      if (list.length && list[0].endAt) flashEndAt = new Date(list[0].endAt).getTime()
-      flashItems.value = list.map((m, i) => ({
-        id: m.itemId,
-        name: m.itemName,
-        price: m.flashPrice,
-        originPrice: m.originPrice,
-        tag: '限时秒杀',
-        emoji: ['🍜', '🍔', '🍟', '🥤'][i % 4]
-      }))
-    }).catch(() => {})
+    loadFlash()
     getCategories().then((d) => (categories.value = d))
     getDealProducts().then((d) => (dealProducts.value = d))
     loadAddresses()
@@ -327,18 +401,29 @@ onMounted(async () => {
   }
 })
 
-// keep-alive 激活时轻刷新：地址联动（地址管理页可能修改）
+// keep-alive 激活时轻刷新：地址联动（地址管理页可能修改）+ WS 库存订阅恢复
 onActivated(() => {
   if (loaded) {
     address.value = getCurrentAddress()
     loadAddresses()
+    // 从其他 tab 返回时，若 WS 已断开，重连并恢复订阅（useFlashWs 内部 subs 会重放）
+    if (flashItems.value.length) {
+      bindFlashStock()
+      connectFlashWs()
+      flashItems.value.forEach((it) => subscribeFlashItem(it.id))
+    }
   }
 })
 
 onBeforeUnmount(() => {
   if (clockTimer) clearInterval(clockTimer)
   if (wordTimer) clearInterval(wordTimer)
-  if (countTimer) clearInterval(countTimer)
+  // 只注销本页库存回调，不 disconnect：WS 单例与秒杀弹窗共用，
+  // 断连交给弹窗 onBeforeUnmount / 应用卸载，避免打断其它订阅者。
+  if (homeStockOff) {
+    homeStockOff()
+    homeStockOff = null
+  }
 })
 </script>
 
@@ -521,17 +606,25 @@ onBeforeUnmount(() => {
   color: var(--mt-text-3);
   cursor: pointer;
 }
-.flash-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+.flash-swipe {
+  width: 100%;
+}
+.flash-swipe :deep(.van-swipe-item) {
+  padding: 0 2px;
+  box-sizing: border-box;
+}
+.flash-empty {
+  text-align: center;
+  padding: 20px 0;
+  font-size: 13px;
+  color: var(--mt-text-3);
 }
 .flash-card {
   border-radius: 12px;
-  padding: 12px;
+  padding: 14px;
   position: relative;
   cursor: pointer;
-  min-height: 92px;
+  min-height: 110px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -582,6 +675,28 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.85);
   border-radius: 4px;
   padding: 1px 5px;
+}
+/* 真实库存进度（滑动窗口卡片） */
+.flash-stock {
+  margin-top: 8px;
+}
+.flash-stock-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.6);
+  overflow: hidden;
+}
+.flash-stock-fill {
+  height: 100%;
+  background: #ff5000;
+  border-radius: 3px;
+  transition: width 0.3s;
+}
+.flash-stock-text {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px;
+  color: rgba(51, 51, 51, 0.65);
 }
 
 /* ===== 商家区 ===== */

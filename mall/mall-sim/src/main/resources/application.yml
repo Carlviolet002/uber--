@@ -10,6 +10,10 @@ spring:
         # dispatch 传递依赖了 nacos-discovery starter，仿真器必须显式关闭，
         # 否则会尝试向 localhost:8848 注册并残留非守护线程导致 JVM 不退出
         enabled: false
+      config:
+        # 离线仿真不连 Nacos Config，关掉 import 检查（否则 Spring Cloud 启动失败）
+        import-check:
+          enabled: false
 
 mall:
   mock:
@@ -22,6 +26,11 @@ mall:
       w3: ${MALL_DISPATCH_WEIGHTS_W3:500.0}
       w4: ${MALL_DISPATCH_WEIGHTS_W4:0.0}
       w5: ${MALL_DISPATCH_WEIGHTS_W5:0.0}
+    # OP-6 策略 B 多因子权重（与 dispatch 服务对齐）
+    b-weights:
+      distance: ${MALL_DISPATCH_BW_DISTANCE:1.0}
+      load: ${MALL_DISPATCH_BW_LOAD:0.3}
+      fairness: ${MALL_DISPATCH_BW_FAIRNESS:0.2}
     max-matrix: ${MALL_DISPATCH_MAX_MATRIX:20}
 
 logging:

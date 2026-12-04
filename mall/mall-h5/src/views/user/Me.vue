@@ -29,6 +29,7 @@
       <div v-for="f in funcRows" :key="f.name" class="func-row" @click="f.onClick">
         <span class="func-icon">{{ f.icon }}</span>
         <span class="func-name">{{ f.name }}</span>
+        <span v-if="f.badge" class="func-badge">{{ f.badge }}</span>
         <van-icon name="arrow" class="func-arrow" />
       </div>
     </div>
@@ -54,12 +55,14 @@ import { useRouter } from 'vue-router'
 import { showToast, showConfirmDialog, showDialog } from 'vant'
 import api from '../../api'
 import { useUserStore } from '../../stores/user'
+import { useChatStore } from '../../stores/chat'
 import { getMyAssets } from '../../mock/userMock'
 
 defineOptions({ name: 'UserMe' })
 
 const router = useRouter()
 const userStore = useUserStore()
+const chatStore = useChatStore()
 
 const assets = ref({ redCount: 16, voucherCount: 2, subsidy: '20', wallet: '32.5' })
 const assetsLoading = ref(true)
@@ -82,14 +85,15 @@ const assetRows = computed(() => [
   { icon: '⭐', name: '我的收藏', value: '', onClick: () => router.push('/user/favorites') }
 ])
 
-const funcRows = [
+const funcRows = computed(() => [
+  { icon: '✉️', name: '我的消息', badge: chatStore.unread > 0 ? chatStore.unread : '', onClick: () => router.push('/user/chat') },
   { icon: '💬', name: '我的评价', onClick: () => router.push('/user/orders') },
   { icon: '🎧', name: '客服中心', onClick: () => router.push('/user/service') },
   { icon: '📄', name: '协议和说明', onClick: () => showDialog({ title: '协议和说明', message: '本平台为校园即时配送平台（毕设演示）。\n用户下单即表示同意平台配送条款。' }) },
   { icon: '📱', name: '修改手机号', onClick: () => { phoneInput.value = userStore.userInfo.phone || ''; showPhoneEdit.value = true } },
   { icon: '🏪', name: '商家入驻', onClick: () => showToast('商家入驻申请提交成功，请等待审核（演示）') },
   { icon: '🔒', name: '隐私政策', onClick: () => showDialog({ title: '隐私政策', message: '我们仅收集配送必需的姓名、电话、地址信息，不会用于其他用途。' }) }
-]
+])
 
 const onSavePhone = async () => {
   if (!/^1\d{10}$/.test(phoneInput.value)) {
@@ -224,6 +228,17 @@ onActivated(async () => {
   font-size: 12px;
   color: var(--mt-text-3);
   margin-left: 6px;
+}
+.func-badge {
+  min-width: 18px;
+  height: 18px;
+  line-height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #ee0a24;
+  color: #fff;
+  font-size: 11px;
+  text-align: center;
 }
 
 /* ===== 退出 ===== */

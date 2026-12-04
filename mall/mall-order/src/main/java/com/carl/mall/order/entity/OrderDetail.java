@@ -20,6 +20,9 @@ public class OrderDetail {
 
     private Long orderId;
 
+    /** 冗余分片键：与所属订单的 user_id 一致，用于 t_order_detail 按 user_id 分片（绑定表同片） */
+    private Long userId;
+
     private Long dishId;
 
     /** 菜品名称（下单时快照） */

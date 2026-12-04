@@ -1,0 +1,77 @@
+# 分库分表规则（mall-order，ShardingSphere 5.4.1）
+# 由 ShardingDataSourceConfig 读取；仅当 mall.sharding.enabled=true 时生效
+# 两片落两个独立 MySQL 实例：ds0=3306/mall_order_0, ds1=3307/mall_order_1
+dataSources:
+  ds0:
+    dataSourceClassName: com.zaxxer.hikari.HikariDataSource
+    driverClassName: com.mysql.cj.jdbc.Driver
+    jdbcUrl: ${MALL_SHARD_DS0_URL:jdbc:mysql://localhost:3306/mall_db?serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${MALL_SHARD_DS0_USER:mall}
+    password: ${MALL_SHARD_DS0_PASS:mall@123}
+  ds1:
+    dataSourceClassName: com.zaxxer.hikari.HikariDataSource
+    driverClassName: com.mysql.cj.jdbc.Driver
+    jdbcUrl: ${MALL_SHARD_DS1_URL:jdbc:mysql://localhost:3307/mall_db?serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${MALL_SHARD_DS1_USER:mall}
+    password: ${MALL_SHARD_DS1_PASS:mall@123}
+
+rules:
+  - !SHARDING
+    tables:
+      t_order:
+        actualDataNodes: ds${0..1}.t_order_${0..1}
+        # 精准路由：复合分片键 user_id + order_no。
+        # - 带 user_id（下单/用户订单列表）→ 直接取模
+        # - 只带 order_no（按订单号查）→ 从末位基因解析取模，精准命中单片
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id, order_no
+            shardingAlgorithmName: order-gene
+        tableStrategy:
+          complex:
+            shardingColumns: user_id, order_no
+            shardingAlgorithmName: order-gene
+      t_order_detail:
+        actualDataNodes: ds${0..1}.t_order_detail_${0..1}
+        # 绑定表必须与 t_order 使用相同分片算法；detail 只有 user_id，走 user_id 分支，行为不变
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id, order_no
+            shardingAlgorithmName: order-gene
+        tableStrategy:
+          complex:
+            shardingColumns: user_id, order_no
+            shardingAlgorithmName: order-gene
+      t_flash_grab_log:
+        actualDataNodes: ds${0..1}.t_flash_grab_log_${0..1}
+        databaseStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: db-mod
+        tableStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: tbl-mod
+    bindingTables:
+      - t_order,t_order_detail
+    shardingAlgorithms:
+      order-gene:
+        type: CLASS_BASED
+        props:
+          strategy: COMPLEX
+          algorithmClassName: com.carl.mall.order.sharding.OrderGeneShardingAlgorithm
+      db-mod:
+        type: MOD
+        props:
+          sharding-count: 2
+      tbl-mod:
+        type: MOD
+        props:
+          sharding-count: 2
+  # 广播表在 5.4.1 是独立规则（不是 sharding rule 的 broadcastTables 属性）
+  - !BROADCAST
+    tables:
+      - t_chat_session
+
+props:
+  sql-show: true

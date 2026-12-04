@@ -30,6 +30,9 @@ public class Shop {
 
     private String phone;
 
+    /** 店铺品类（对应首页金刚区分类：美食/甜点饮品/超市便利/看病买药/下午茶/拼好饭/跑腿代购/水果/大牌优惠） */
+    private String categoryName;
+
     /** 1 营业中，0 休息中 */
     private Integer status;
 

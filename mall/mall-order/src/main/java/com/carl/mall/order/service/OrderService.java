@@ -25,6 +25,7 @@ import com.carl.mall.order.mapper.OrderStatusLogMapper;
 import com.carl.mall.order.mapper.PaymentMockMapper;
 import com.carl.mall.order.vo.OrderDetailVO;
 import com.carl.mall.order.vo.OrderItemVO;
+import com.carl.mall.order.vo.OrderParticipantsVO;
 import com.carl.mall.order.vo.OrderStatusVO;
 import com.carl.mall.order.vo.OrderVO;
 import com.carl.mall.order.ws.OrderWsHandler;
@@ -43,6 +44,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.dao.DuplicateKeyException;
 
 import com.carl.mall.common.resilience.ResilienceTemplate;
+import com.carl.mall.order.client.ChatClient;
 
 import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
@@ -123,6 +125,10 @@ public class OrderService {
     /** OP-3 Outbox：订单创建/超时事件与订单同事务落库，由投递器异步发送 */
     private final OutboxService outboxService;
 
+    /** 群聊客户端：骑手接单后自动入群（失败不影响派单主链路） */
+    @Autowired
+    private ChatClient chatClient;
+
     public OrderService(OrderMapper orderMapper,
                         OrderDetailMapper orderDetailMapper,
                         OrderStatusLogMapper orderStatusLogMapper,
@@ -186,40 +192,6 @@ public class OrderService {
      * ① 幂等前置（事务外）② 远程校验/重算（事务外，带超时）③ 独立事务落库 ④ 提交后发事件
      */
     public Map<String, Object> create(Long userId, CreateOrderDTO dto) {
-        // 安全：flash 标记只允许内部 createFlashOrder 设置，普通下单入口一律清空，
-        // 防止客户端伪造 activityId / flashPrice 走秒杀价
-        dto.setFlashActivityId(null);
-        dto.setFlashItemId(null);
-        dto.setFlashPrice(null);
-        return createInternal(userId, dto, null);
-    }
-
-    /**
-     * 秒杀落单：item 由 FlashOrderProcessor 从 t_flash_item 读出后传入，
-     * 价格只认 DB 快照，不信任 MQ payload 与客户端。
-     */
-    public Map<String, Object> createFlashOrder(Long userId,
-                                                com.carl.mall.order.flash.entity.FlashItem item,
-                                                Long addressId, String txId) {
-        if (item == null || item.getStatus() == null || item.getStatus() != 1) {
-            throw new BizException("秒杀商品不存在或已下架");
-        }
-        CreateOrderDTO dto = new CreateOrderDTO();
-        dto.setShopId(item.getShopId());
-        dto.setAddressId(addressId);
-        dto.setIdempotentKey(txId);
-        CreateOrderDTO.ItemDTO it = new CreateOrderDTO.ItemDTO();
-        it.setDishId(item.getDishId());
-        it.setNum(1);
-        dto.setItems(List.of(it));
-        dto.setDeliveryType("DELIVERY");
-        dto.setFlashActivityId(item.getActivityId());
-        dto.setFlashItemId(item.getId());
-        dto.setFlashPrice(item.getFlashPrice());
-        return createInternal(userId, dto, item.getFlashPrice());
-    }
-
-    private Map<String, Object> createInternal(Long userId, CreateOrderDTO dto, BigDecimal priceOverride) {
         // 1. 幂等：已存在则直接返回（必须在远程调用之前，避免重复浪费）
         String idempotentKey = "idempotent:" + dto.getIdempotentKey();
         String cached = cacheService.get(idempotentKey);
@@ -290,20 +262,23 @@ public class OrderService {
             if (price == null || price.compareTo(BigDecimal.ZERO) <= 0) {
                 throw new BizException("菜品不存在或已停售");
             }
+            // 神抢手秒杀价覆盖：item.price 非空时按秒杀价结算（覆盖菜品原价）
+            if (item.getPrice() != null) {
+                price = item.getPrice();
+            }
             itemsTotal = itemsTotal.add(price.multiply(BigDecimal.valueOf(item.getNum())));
             OrderDetail detail = new OrderDetail();
             Object nameObj = dish.get("dishName") != null ? dish.get("dishName") : dish.get("name");
             detail.setDishId(item.getDishId());
             detail.setDishName(nameObj == null ? "菜品" : String.valueOf(nameObj));
             detail.setNum(item.getNum());
-            detail.setUnitPrice(toBigDecimal(dish.get("price")));
+            detail.setUnitPrice(price);
             detail.setCreateTime(now);
             details.add(detail);
         }
         // 自提免配送费；外卖沿用配置的 deliveryFee
         BigDecimal fee = pickup ? BigDecimal.ZERO : deliveryFee;
-        // 秒杀单：总额直接取活动快照价（已含配送），不走菜品原价累加
-        BigDecimal total = priceOverride != null ? priceOverride : itemsTotal.add(fee);
+        BigDecimal total = itemsTotal.add(fee);
         BigDecimal payAmount = total;
 
         // 5. 独立事务落库（远程调用已全部完成，事务只包本地写）。
@@ -324,8 +299,12 @@ public class OrderService {
                               double shopLng, double shopLat,
                               BigDecimal total, BigDecimal payAmount, List<OrderDetail> details,
                               LocalDateTime now, String idempotentKey) {
+        // 分片基因法：订单号末位 = user_id % 2，使按 order_no 查询时可路由到与 user_id 相同的分片。
+        // 时间戳(14) + 3 位随机(100~999) + 1 位基因(0/1) = 18 位。非分片模式下基因位是普通数字，不影响业务含义。
+        int gene = (int) Math.floorMod(userId, 2L);
         String orderNo = new SimpleDateFormat("yyyyMMddHHmmss").format(new Date())
-                + String.format("%04d", ThreadLocalRandom.current().nextInt(10000));
+                + String.format("%03d", ThreadLocalRandom.current().nextInt(100, 1000))
+                + gene;
         Order order = new Order();
         order.setOrderNo(orderNo);
         order.setUserId(userId);
@@ -341,12 +320,12 @@ public class OrderService {
         order.setCreateTime(now);
         order.setUpdateTime(now);
         order.setRemark(dto.getRemark());
+        // 神抢手溯源：秒杀单回填活动项 ID 与秒杀快照价，普通单为 null
+        order.setActivityItemId(dto.getActivityItemId());
+        order.setFlashPrice(dto.getFlashPrice());
         order.setTableware(dto.getTableware() == null ? 0 : dto.getTableware());
         order.setExpectTime(dto.getExpectTime());
         order.setUniqToken(idempotentKey);
-        order.setActivityId(dto.getFlashActivityId());
-        order.setFlashItemId(dto.getFlashItemId());
-        order.setFlashPrice(dto.getFlashPrice());
         try {
             orderMapper.insert(order);
         } catch (DuplicateKeyException e) {
@@ -364,6 +343,8 @@ public class OrderService {
         long orderId = order.getId();
         for (OrderDetail d : details) {
             d.setOrderId(orderId);
+            // 绑定表分片键：明细冗余订单的 user_id，保证 t_order_detail 与 t_order 同片
+            d.setUserId(userId);
         }
         orderDetailMapper.insertBatch(details);
         writeLog(order.getId(), null, OrderStatus.PENDING_PAY, "USER", userId);
@@ -631,6 +612,8 @@ public class OrderService {
             transit(order, OrderStatus.PENDING_PICKUP, "SYSTEM", dto.getRiderId(), null);
         }
         pushWs(order.getUserId(), order);
+        // 骑手接单后自动加入订单群（USER/SHOP/RIDER 三方同群）；失败仅告警，不影响派单
+        chatClient.joinRiderGroup(order.getOrderNo(), dto.getRiderId());
     }
 
     /**
@@ -833,6 +816,38 @@ public class OrderService {
 
     private Order getByOrderNo(String orderNo) {
         return orderMapper.selectOne(new LambdaQueryWrapper<Order>().eq(Order::getOrderNo, orderNo));
+    }
+
+    /**
+     * 订单参与者（用户 / 商家 / 骑手 / 状态），供聊天服务校验会话归属。
+     * 字段命名对齐 chat 客户端 DTO，便于跨服务 JSON 反序列化。
+     */
+    public OrderParticipantsVO participants(String orderNo) {
+        Order order = getByOrderNo(orderNo);
+        if (order == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "订单不存在");
+        }
+        return toParticipantsVO(order);
+    }
+
+    /** 按订单主键查参与者（供 chat 会话详情展示标题） */
+    public OrderParticipantsVO participantsById(Long orderId) {
+        Order order = orderMapper.selectById(orderId);
+        if (order == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "订单不存在");
+        }
+        return toParticipantsVO(order);
+    }
+
+    private OrderParticipantsVO toParticipantsVO(Order order) {
+        OrderParticipantsVO vo = new OrderParticipantsVO();
+        vo.setOrderId(order.getId());
+        vo.setOrderNo(order.getOrderNo());
+        vo.setUserId(order.getUserId());
+        vo.setShopId(order.getShopId());
+        vo.setRiderId(order.getRiderId());
+        vo.setStatus(order.getStatus());
+        return vo;
     }
 
     private Order checkRider(String orderNo, Long riderId) {

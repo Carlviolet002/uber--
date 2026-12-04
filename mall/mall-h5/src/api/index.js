@@ -1,5 +1,7 @@
 // 统一 API 对象：集中管理所有后端接口，页面既可 `import api` 也可按需具名引入
 import request from './request'
+import { chatApi } from './chat'
+import { flashApi } from './flash'
 
 const api = {
   // ===== 用户模块 =====
@@ -84,23 +86,14 @@ const api = {
   adminRiders: (p) => request.get('/api/dispatch/admin/riders', { params: p }),
   adminRiderAdd: (d) => request.post('/api/dispatch/admin/rider', d),
   // P3 策略对比：读取 mall-sim 离线仿真产物，展示 A/B/C 三策略指标
-  simCompare: () => request.get('/api/dispatch/admin/sim-compare'),
-
-  // ===== 神抢手（阶段 3/4）=====
-  flashActivities: () => request.get('/api/order/flash/activities'),
-  flashGrab: (itemId, addressId) => request.post('/api/order/flash/' + itemId + '/grab', { addressId }),
-  flashResult: (token) => request.get('/api/order/flash/result/' + token),
-  adminFlashActivities: () => request.get('/api/order/flash/admin/activities'),
-  adminFlashCreate: (d) => request.post('/api/order/flash/admin/activities', d),
-  adminFlashOpen: (id) => request.put('/api/order/flash/admin/activities/' + id + '/open'),
-  adminFlashClose: (id) => request.put('/api/order/flash/admin/activities/' + id + '/close'),
-  adminFlashItems: (id) => request.get('/api/order/flash/admin/activities/' + id + '/items'),
-  merchantFlashActivities: () => request.get('/api/order/flash/merchant/activities'),
-  merchantFlashItems: (activityId) => request.get('/api/order/flash/merchant/items', { params: { activityId } }),
-  merchantFlashApply: (d) => request.post('/api/order/flash/merchant/items', d),
-  merchantFlashUpdate: (id, d) => request.put('/api/order/flash/merchant/items/' + id, d),
-  merchantFlashQuit: (id) => request.delete('/api/order/flash/merchant/items/' + id)
+  simCompare: () => request.get('/api/dispatch/admin/sim-compare')
 }
+
+// M5 聊天模块：5 个接口独立维护，合并进统一 api 对象（保持 import api 与具名 import 两种写法都可用）
+Object.assign(api, chatApi)
+
+// 神抢手（秒杀）模块：合并进统一 api 对象
+Object.assign(api, flashApi)
 
 export default api
 
@@ -170,5 +163,28 @@ export const {
   adminConfigPut,
   adminRiders,
   adminRiderAdd,
-  simCompare
+  simCompare,
+  chatEnsure,
+  chatSessions,
+  chatSessionInfo,
+  chatMessages,
+  chatReadAll,
+  chatUnread,
+  flashActivities,
+  flashItems,
+  flashGrab,
+  flashGrabResult,
+  flashMerchantActivities,
+  flashMerchantSignup,
+  flashMerchantItems,
+  flashMerchantUpdate,
+  flashAdminActivities,
+  flashAdminCreate,
+  flashAdminPublish,
+  flashAdminOpen,
+  flashAdminClose,
+  flashAdminSettle,
+  flashAdminItems,
+  flashAdminAudit,
+  flashAdminReconcile
 } = api

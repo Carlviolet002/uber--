@@ -33,12 +33,28 @@ spring:
             - Path=/api/order/**
           filters:
             - StripPrefix=1
+        - id: mall-flash-route
+          uri: ${MALL_SERVICES_ORDER_URL:http://localhost:8083}
+          predicates:
+            - Path=/api/flash/**
+          filters:
+            - StripPrefix=1
         - id: mall-dispatch-route
           uri: ${MALL_SERVICES_DISPATCH_URL:http://localhost:8084}
           predicates:
             - Path=/api/dispatch/**
           filters:
             - StripPrefix=1
+        - id: mall-chat-route
+          uri: ${MALL_SERVICES_CHAT_URL:http://localhost:8085}
+          predicates:
+            - Path=/api/chat/**
+          filters:
+            - StripPrefix=1
+        - id: mall-chat-ws-route
+          uri: ${MALL_SERVICES_CHAT_URL:http://localhost:8085}
+          predicates:
+            - Path=/ws/chat**
         - id: mall-order-ws-route
           uri: ${MALL_SERVICES_ORDER_URL:http://localhost:8083}
           predicates:

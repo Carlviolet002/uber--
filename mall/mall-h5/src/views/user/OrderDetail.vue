@@ -56,6 +56,12 @@
         <div class="aftersale-tip">* 餐品如有问题，请在收货后 30 分钟内联系商家</div>
       </div>
 
+      <!-- 订单备注卡（用户下单时填写的备注，商家可见） -->
+      <div v-if="order.remark" class="card remark-card">
+        <div class="remark-label">订单备注</div>
+        <div class="remark-content">{{ order.remark }}</div>
+      </div>
+
       <!-- 金额明细卡 -->
       <div class="card amount">
         <div class="amount-row"><span class="amount-label">商品总额</span><span class="amount-value">¥{{ goodsTotal.toFixed(2) }}</span></div>
@@ -342,8 +348,16 @@ const ops = computed(() => {
     list.push({ text: '再来一单', primary: true, onClick: onAgain })
     list.push({ text: '联系客服', primary: false, onClick: onService })
   }
+  // 订单群聊：非取消/退款状态可进入订单群（USER/SHOP/RIDER 三方同群）
+  if (order.value.orderNo && ![7, 8].includes(s)) {
+    list.push({ text: '联系商家与骑手', primary: false, onClick: goChat })
+  }
   return list
 })
+
+// 进入订单群：只带 orderNo，不再传 peerType（一单一群）
+const goChat = () =>
+  router.push({ path: '/user/chat', query: { orderNo: order.value.orderNo } })
 
 const onAgain = () => router.push('/user/shop/' + order.value.shopId)
 // P1：联系客服统一跳转客服中心页（热线/在线客服/FAQ）
@@ -774,6 +788,14 @@ onBeforeUnmount(stopPolling)
   margin-top: 8px;
   font-size: 11px;
   color: #ff9a14;
+}
+
+/* ===== 订单备注 ===== */
+.remark-card { padding: 12px 14px; }
+.remark-label { font-size: 12px; color: var(--mt-text-3); }
+.remark-content {
+  margin-top: 6px; font-size: 13px; line-height: 1.6;
+  color: var(--mt-text-2); white-space: pre-wrap; word-break: break-all;
 }
 
 /* ===== 金额明细 ===== */

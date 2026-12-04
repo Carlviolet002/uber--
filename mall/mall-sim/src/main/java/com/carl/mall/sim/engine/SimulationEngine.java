@@ -72,12 +72,18 @@ public class SimulationEngine {
     };
     /** 订单目的地在商家 ±0.02° 内随机 */
     private static final double DEST_DELTA = 0.02;
+    /**
+     * 未指派订单队列上限。防止高负载（λ=4/5骑手）下队列无限堆积导致
+     * 匈牙利 O(n³) 爆炸；超出上限的新单直接计入"积压超时"（不算完成），
+     * 与真实系统"排队过久即视为超时"的口径一致。
+     */
+    private static final int PENDING_CAP = 200;
 
     private static final List<String> STRATEGIES = List.of("A", "B", "C");
     private static final int[] RIDER_COUNTS = {5, 10, 20};
     private static final double[] LAMBDAS = {2.0, 4.0};
     private static final String[] CSV_HEADER = {
-            "strategy", "riderCount", "lambda", "orderCount",
+            "strategy", "riderCount", "lambda", "orderCount", "completed",
             "avgDeliveryMin", "timeoutRate", "emptyDistanceKm", "avgDecisionMs"
     };
 
@@ -183,8 +189,13 @@ public class SimulationEngine {
                 task.setAddressLat(shopLat + (rnd.nextDouble() * 2 - 1) * DEST_DELTA);
                 task.setExpectedMinutes(PROMISE_MINUTES);
                 task.setCreatedAt(t);
-                pending.add(new SimOrder(task, t));
                 created++;
+                if (pending.size() >= PENDING_CAP) {
+                    // 队列已满：该单视为长时间积压 → 超时且不可能在仿真窗口内完成
+                    timeout++;
+                } else {
+                    pending.add(new SimOrder(task, t));
+                }
             }
 
             // ---- 3) 每分钟一次批次派单：未指派订单 + 骑手当前快照 → 策略 ----
@@ -246,13 +257,27 @@ public class SimulationEngine {
         }
 
         // ---- 指标汇总 ----
+        // 仿真结束时仍在队列/在途、且创建已超 30min 的订单：计入超时（避免只统计已完成而低估）
+        for (SimOrder so : pending) {
+            if (TOTAL_MINUTES - so.createMin > PROMISE_MINUTES) {
+                timeout++;
+            }
+        }
+        for (SimRider rider : riders.values()) {
+            for (SimDelivery d : rider.inTransit) {
+                if (TOTAL_MINUTES - d.order.createMin > PROMISE_MINUTES && d.completeMin > TOTAL_MINUTES) {
+                    timeout++;
+                }
+            }
+        }
         double avgDeliveryMin = completed > 0 ? totalDeliveryMin / completed : 0;
-        double timeoutRate = completed > 0 ? (double) timeout / completed : 0;
+        // 口径：超时订单 / 全部创建订单（含积压未完成），更贴近真实"准时率"考核
+        double timeoutRate = created > 0 ? (double) timeout / created : 0;
         double emptyKm = emptyDistanceMeters / 1000.0;
         double avgDecisionMs = decisionSamples > 0 ? (double) totalDecisionMs / decisionSamples : 0;
 
-        log.info("[SIM] strategy={} riders={} lambda={} 创建={} 完成={} 平均时长={}min 超时率={} 空驶={}km 平均决策={}ms",
-                strategyName, riderCount, fmt(lambda), created, completed,
+        log.info("[SIM] strategy={} riders={} lambda={} 创建={} 完成={} 超时={} 平均时长={}min 超时率={} 空驶={}km 平均决策={}ms",
+                strategyName, riderCount, fmt(lambda), created, completed, timeout,
                 fmt(avgDeliveryMin), fmt(timeoutRate), fmt(emptyKm), fmt(avgDecisionMs));
 
         return new String[]{
@@ -260,6 +285,7 @@ public class SimulationEngine {
                 String.valueOf(riderCount),
                 fmt(lambda),
                 String.valueOf(created),
+                String.valueOf(completed),
                 fmt(avgDeliveryMin),
                 fmt(timeoutRate),
                 fmt(emptyKm),
@@ -309,7 +335,7 @@ public class SimulationEngine {
 
     /** 控制台打印汇总表 */
     private void printTable(List<String[]> rows) {
-        String format = "%-8s %-10s %-6s %-10s %-13s %-11s %-14s %-13s%n";
+        String format = "%-8s %-10s %-6s %-10s %-10s %-13s %-11s %-14s %-13s%n";
         System.out.println();
         System.out.println("==================== 派单策略仿真结果汇总（18 组配置） ====================");
         System.out.printf(format, (Object[]) CSV_HEADER);

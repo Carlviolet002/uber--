@@ -18,6 +18,7 @@
         <module>mall-shop</module>
         <module>mall-order</module>
         <module>mall-dispatch</module>
+        <module>mall-chat</module>
         <module>mall-sim</module>
     </modules>
 
@@ -31,6 +32,11 @@
         <spring-cloud-alibaba.version>2023.0.1.2</spring-cloud-alibaba.version>
         <mybatis-plus.version>3.5.5</mybatis-plus.version>
         <jjwt.version>0.12.5</jjwt.version>
+        <shardingsphere.version>5.4.1</shardingsphere.version>
+        <!-- Java 21 移除了内置 JAXB，ShardingSphere 5.4.1 的 standalone 仓库初始化依赖 JAXB，需显式引入 -->
+        <jaxb.api.version>2.3.1</jaxb.api.version>
+        <jaxb.impl.version>2.3.0</jaxb.impl.version>
+        <jaxb.core.version>2.3.0</jaxb.core.version>
     </properties>
 
     <dependencyManagement>
@@ -91,6 +97,28 @@
                 <groupId>com.carl</groupId>
                 <artifactId>mall-dispatch</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <!-- 分库分表 -->
+            <dependency>
+                <groupId>org.apache.shardingsphere</groupId>
+                <artifactId>shardingsphere-jdbc-core</artifactId>
+                <version>${shardingsphere.version}</version>
+            </dependency>
+            <!-- Java 21 无内置 JAXB，ShardingSphere standalone 仓库初始化必需 -->
+            <dependency>
+                <groupId>javax.xml.bind</groupId>
+                <artifactId>jaxb-api</artifactId>
+                <version>${jaxb.api.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.sun.xml.bind</groupId>
+                <artifactId>jaxb-impl</artifactId>
+                <version>${jaxb.impl.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.sun.xml.bind</groupId>
+                <artifactId>jaxb-core</artifactId>
+                <version>${jaxb.core.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

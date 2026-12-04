@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -40,11 +41,11 @@ public class CreateOrderDTO {
     /** 配送方式：DELIVERY 外卖配送（默认）/ PICKUP 到店自提；空值按 DELIVERY 兼容旧调用 */
     private String deliveryType;
 
-    // ===== 内部字段：仅秒杀 createFlashOrder 可设置 =====
-    // create() 入口会强制清空，防止客户端伪造活动ID / 秒杀价走普通下单接口
-    private Long flashActivityId;
-    private Long flashItemId;
-    private java.math.BigDecimal flashPrice;
+    /** 神抢手活动项 ID（非秒杀单为 null） */
+    private Long activityItemId;
+
+    /** 神抢手秒杀快照价（非秒杀单为 null） */
+    private BigDecimal flashPrice;
 
     /**
      * 下单菜品项
@@ -58,5 +59,8 @@ public class CreateOrderDTO {
         @NotNull(message = "num 不能为空")
         @Min(value = 1, message = "num 必须大于等于 1")
         private Integer num;
+
+        /** 单品价格覆盖（秒杀价）；为空时按菜品原价重算 */
+        private BigDecimal price;
     }
 }

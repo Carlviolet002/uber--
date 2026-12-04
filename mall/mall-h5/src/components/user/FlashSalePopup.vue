@@ -1,5 +1,5 @@
 <template>
-  <!-- 神抢手秒杀弹层：横滑商品选择 + 详情/库存/倒计时 + 立即抢购（成功加购后可去结算） -->
+  <!-- 神抢手秒杀弹层：横滑商品选择 + 详情/实时库存 + 立即抢购（真实秒杀：受理中→落单→查看订单） -->
   <van-popup v-model:show="show" position="bottom" round :style="{ maxWidth: '750px', margin: '0 auto' }" class="flash-popup">
     <div class="flash-popup__head">
       <span class="flash-popup__title">神抢手 · 限时秒杀</span>
@@ -8,7 +8,7 @@
     </div>
 
     <!-- 横滑商品选择 -->
-    <div class="flash-popup__tabs">
+    <div v-if="items.length" class="flash-popup__tabs">
       <div
         v-for="f in items"
         :key="f.id"
@@ -20,6 +20,7 @@
         <span class="flash-tab__name">{{ f.name }}</span>
       </div>
     </div>
+    <van-empty v-else description="暂无进行中的秒杀活动" />
 
     <!-- 当前商品详情 -->
     <div v-if="detail" class="flash-popup__body">
@@ -31,10 +32,10 @@
         <div class="flash-detail__name">{{ detail.name }}</div>
         <div class="flash-detail__price-row">
           <span class="flash-detail__price">¥{{ detail.price }}</span>
-          <span class="flash-detail__origin">¥{{ detail.originPrice }}</span>
-          <span class="flash-detail__tag">{{ detail.tag }}</span>
+          <span v-if="detail.originPrice" class="flash-detail__origin">¥{{ detail.originPrice }}</span>
+          <span class="flash-detail__tag">限时秒杀</span>
         </div>
-        <!-- 库存进度条 -->
+        <!-- 实时库存进度条（WS 推送驱动） -->
         <div class="flash-detail__stock-row">
           <div class="flash-detail__bar">
             <div class="flash-detail__bar-inner" :style="{ width: stockPercent + '%' }"></div>
@@ -44,55 +45,101 @@
       </div>
 
       <div class="flash-popup__actions">
-        <van-button
-          v-if="!detail.grabbed"
-          round
-          block
-          color="linear-gradient(135deg, #ff6b6b, #ff5000)"
-          :loading="grabbing || grabState === 'QUEUEING'"
-          :disabled="grabState === 'QUEUEING'"
-          @click="onGrab"
-        >
-          {{ grabState === 'QUEUEING' ? '排队中…' : '立即抢购 ¥' + detail.price }}
-        </van-button>
-        <van-button v-else round block color="linear-gradient(135deg, #ffc300, #ffb300)" @click="onCheckout">
-          {{ grabState === 'SUCCESS' ? '抢购成功 · 查看订单' : '已放入购物车 · 去结算' }}
-        </van-button>
+        <template v-if="!detail.grabbed">
+          <van-button
+            round
+            block
+            color="linear-gradient(135deg, #ff6b6b, #ff5000)"
+            :loading="grabbing"
+            @click="onGrab"
+          >
+            立即抢购 ¥{{ detail.price }}
+          </van-button>
+          <div v-if="pendingResult" class="flash-tip">抢购受理中，正在为您生成订单…</div>
+        </template>
+        <template v-else>
+          <van-button
+            v-if="orderNo"
+            round
+            block
+            color="linear-gradient(135deg, #ffc300, #ffb300)"
+            @click="onViewOrder"
+          >
+            抢购成功 · 查看订单
+          </van-button>
+          <van-button v-else round block color="#999" disabled>已抢到</van-button>
+        </template>
       </div>
     </div>
   </van-popup>
 </template>
 
 <script setup>
-// 神抢手弹层：服务端时间倒计时 + 真实接口抢购 + WebSocket 结果（轮询兜底）
+// 秒杀弹层：拉取进行中活动项 → WS 实时库存 → 真实抢购（快路径受理，异步落单后推送结果）
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { showToast, showSuccessToast } from 'vant'
-import { useLock } from '../../composables/useLock'
-import { useFlashWs } from '../../composables/useFlashWs'
-import { useRouter } from 'vue-router'
 import api from '../../api'
+import { useLock } from '../../composables/useLock'
+import { useRouter } from 'vue-router'
+import {
+  connectFlashWs,
+  subscribeFlashItem,
+  unsubscribeFlashItem,
+  onFlashStock,
+  onFlashResult,
+  disconnectFlashWs
+} from '../../composables/useFlashWs'
 
 const router = useRouter()
 const { locked: grabbing, run } = useLock()
+
+const props = defineProps({
+  activityId: { type: [Number, String], default: null }
+})
+
 const show = defineModel({ type: Boolean, default: false })
+
+const EMOJIS = ['🍔', '🍗', '🧋', '🍰', '🍜', '🍱', '🍕', '🥤', '🍣', '🍛']
+const GRADS = [
+  ['#FFE082', '#FFA726'], ['#B3E5FC', '#4FC3F7'], ['#FFCDD2', '#EF9A9A'],
+  ['#DCEDC8', '#AED581'], ['#F8BBD0', '#F06292'], ['#C5CAE9', '#7986CB'],
+  ['#FFE0B2', '#FFB74D'], ['#D1C4E9', '#9575CD'], ['#B2EBF2', '#4DD0E1'],
+  ['#FFCCBC', '#FF8A65']
+]
 
 const items = ref([])
 const detail = ref(null)
 const activeId = ref(0)
-const remain = ref(0)
-const grabState = ref('') // '' | QUEUEING | SUCCESS | FAILED
 const orderNo = ref('')
-const baseStock = ref({}) // itemId -> 首次加载的剩余，用于算 sold
-let endAtMs = 0
+const pendingResult = ref(false)
+const remain = ref(600)
 let timer = null
 let pollTimer = null
-let fallbackTimer = null
+let resultOff = null
+let stockOff = null
 
 const countdownText = computed(() => {
   const m = String(Math.floor(remain.value / 60)).padStart(2, '0')
   const s = String(remain.value % 60).padStart(2, '0')
   return m + ':' + s
 })
+
+function mapFlash(it, i) {
+  return {
+    id: it.id,
+    name: it.dishName || '秒杀菜品',
+    price: it.flashPrice,
+    originPrice: it.originPrice,
+    stock: it.stock == null ? 0 : it.stock,
+    sold: it.sold == null ? 0 : it.sold,
+    total: it.total == null ? 0 : it.total,
+    limit: it.perLimit || 1,
+    shopId: it.shopId,
+    status: it.status,
+    emoji: EMOJIS[i % EMOJIS.length],
+    colors: GRADS[i % GRADS.length]
+  }
+}
 
 const stockPercent = computed(() => {
   if (!detail.value) return 0
@@ -101,144 +148,180 @@ const stockPercent = computed(() => {
   return Math.min(100, Math.round((detail.value.sold / total) * 100))
 })
 
-const buildDetail = (f) => ({
-  id: f.id,
-  name: f.name,
-  price: f.price,
-  originPrice: f.originPrice,
-  tag: '限时秒杀',
-  shopId: f.shopId,
-  colors: ['#ff8a00', '#ffc300'],
-  emoji: f.emoji,
-  stock: f.remaining,
-  sold: Math.max(0, (baseStock.value[f.id] ?? f.remaining) - f.remaining),
-  grabbed: false
-})
+// 订阅库存实时刷新（WS 推送 → 更新对应商品）
+function ensureStockListener() {
+  if (stockOff) return
+  stockOff = onFlashStock((itemId, stock) => {
+    const f = items.value.find((x) => x.id === itemId)
+    if (f) {
+      f.stock = stock
+      f.sold = Math.max(0, (f.total || 0) - stock) // 静态菜单无 sold，用 total-stock 反推
+    }
+    if (detail.value && detail.value.id === itemId) {
+      detail.value.stock = stock
+      detail.value.sold = Math.max(0, (detail.value.total || 0) - stock)
+    }
+  })
+}
+
+// 监听抢购结果推送（WS；失败则轮询兜底）
+function ensureResultListener() {
+  if (resultOff) return
+  resultOff = onFlashResult((res) => {
+    if (detail.value && res.itemId === detail.value.id) {
+      handleResult(res)
+    }
+  })
+}
 
 const selectItem = async (f) => {
   activeId.value = f.id
-  detail.value = buildDetail(f)
-  grabState.value = ''
+  detail.value = { ...f }
   orderNo.value = ''
+  pendingResult.value = false
+  subscribeFlashItem(f.id)
 }
 
-const loadItems = async () => {
+async function loadItems() {
+  const actId = props.activityId
+  if (!actId) return
   try {
-    const list = (await api.flashActivities()) || []
-    items.value = list.map((m, i) => {
-      if (baseStock.value[m.itemId] === undefined) baseStock.value[m.itemId] = m.remaining
-      return {
-        id: m.itemId,
-        name: m.itemName,
-        price: m.flashPrice,
-        originPrice: m.originPrice,
-        shopId: m.shopId,
-        dishId: m.dishId,
-        remaining: m.remaining,
-        endAt: m.endAt,
-        emoji: ['🍜', '🍔', '🍟', '🥤'][i % 4]
-      }
+    // 动静分离：菜单走静态接口（CDN 可缓存），库存由 WS 订阅即推实时纠正
+    const list = (await api.flashMenu(actId)) || []
+    items.value = list.map((it, i) => {
+      const m = mapFlash(it, i)
+      m.stock = m.total            // 乐观占位，等 WS 订阅即推纠正
+      m.sold = 0
+      return m
     })
-    const first = items.value[0]
-    endAtMs = first && first.endAt ? new Date(first.endAt).getTime() : Date.now() + 600000
-    const cur = items.value.find((x) => x.id === activeId.value) || first
-    if (cur) await selectItem(cur)
+    if (items.value.length && !detail.value) {
+      await selectItem(items.value[0])
+    }
   } catch (e) {
-    showToast('秒杀活动加载失败')
+    // 接口异常：保持空列表，弹层内展示空态
   }
 }
 
-const tick = () => {
-  remain.value = Math.max(0, Math.floor((endAtMs - Date.now()) / 1000))
+function genKey() {
+  if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID()
+  return 'fk-' + Date.now() + '-' + Math.floor(Math.random() * 1e6)
 }
 
-// WS 只是加速通知；权威状态在 flash:result 缓存里，断连时靠轮询兜底
-const { connect } = useFlashWs((msg) => {
-  if (grabState.value !== 'QUEUEING') return
-  handleResult(msg.status, msg.orderNo)
-})
-
-const handleResult = (status, no) => {
-  clearTimeout(fallbackTimer)
-  clearTimeout(pollTimer)
-  if (status === 'SUCCESS') {
-    grabState.value = 'SUCCESS'
-    orderNo.value = no || ''
-    if (detail.value) detail.value.grabbed = true
-    showSuccessToast('抢购成功，订单已生成')
-  } else if (status === 'FAILED') {
-    grabState.value = 'FAILED'
-    if (detail.value) detail.value.grabbed = false
-    showToast('下单失败，库存已回补，可重试')
-  }
-}
-
-const startPoll = (token) => {
-  let n = 0
-  const poll = async () => {
-    if (grabState.value !== 'QUEUEING') return
+// 轮询兜底：WS 不可用时每 800ms 查一次结果，最多 ~12s
+function pollResult(key) {
+  let times = 0
+  pollTimer = setInterval(async () => {
+    times += 1
     try {
-      const r = await api.flashResult(token)
-      if (r.status === 'SUCCESS' || r.status === 'FAILED') {
-        handleResult(r.status, r.orderNo)
+      const r = await api.flashGrabResult(key)
+      if (r && r.status && r.status !== 'pending') {
+        clearInterval(pollTimer)
+        pollTimer = null
+        handleResult(r)
         return
       }
-    } catch (ignored) {}
-    if (++n < 30) pollTimer = setTimeout(poll, 1000)
+    } catch (e) {
+      /* 忽略单轮失败 */
+    }
+    if (times >= 15) {
+      clearInterval(pollTimer)
+      pollTimer = null
+      if (pendingResult.value) {
+        pendingResult.value = false
+        showToast('抢购处理较慢，请稍后在「我的订单」查看')
+      }
+    }
+  }, 800)
+}
+
+function handleResult(res) {
+  if (!detail.value || res.itemId !== detail.value.id) return
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
   }
-  poll()
+  pendingResult.value = false
+  if (res.status === 'success') {
+    detail.value.grabbed = true
+    orderNo.value = res.orderNo || ''
+    showSuccessToast('抢购成功，已生成订单')
+  } else {
+    // 失败（售罄/限购/未开启）：刷新库存并提示
+    if (res.message) showToast(res.message)
+    loadItems()
+  }
 }
 
 const onGrab = () => {
   run(async () => {
     if (!detail.value) return
-    if (remain.value <= 0) { showToast('秒杀已结束'); return }
-    let addressId = null
-    try {
-      const addrs = (await api.addressList()) || []
-      addressId = addrs[0]?.id || null
-    } catch (ignored) {}
-    const res = await api.flashGrab(detail.value.id, addressId)
-    if (res.status === 'REJECTED') {
-      showToast(res.msg || '抢购失败')
+    if (detail.value.stock <= 0) {
+      showToast('手慢了，已抢光')
       return
     }
-    grabState.value = 'QUEUEING'
-    showToast('已获得资格，正在排队下单…')
-    connect()
-    clearTimeout(fallbackTimer)
-    fallbackTimer = setTimeout(() => {
-      if (grabState.value === 'QUEUEING') startPoll(res.token)
-    }, 3000)
+    const key = genKey()
+    try {
+      const r = await api.flashGrab({ activityItemId: detail.value.id, num: 1, idempotentKey: key })
+      if (r && r.remaining != null) {
+        detail.value.stock = r.remaining
+      }
+      pendingResult.value = true
+      // 优先等 WS 推送；同时启动轮询兜底
+      pollResult(key)
+    } catch (e) {
+      showToast('抢购失败，请重试')
+    }
   })
 }
 
-const onCheckout = () => {
-  if (grabState.value === 'QUEUEING') {
-    showToast('订单正在生成中，请稍候')
-    return
-  }
+const onViewOrder = () => {
   show.value = false
-  if (orderNo.value) router.push('/user/order/' + orderNo.value)
-  else if (detail.value) router.push('/user/shop/' + detail.value.shopId)
+  if (orderNo.value) {
+    router.push('/user/order/' + orderNo.value)
+  }
 }
 
 watch(show, (v) => {
   if (v) {
-    tick()
+    remain.value = 600
     if (timer) clearInterval(timer)
-    timer = setInterval(tick, 1000)
+    timer = setInterval(() => {
+      remain.value = remain.value > 0 ? remain.value - 1 : 0
+    }, 1000)
+    connectFlashWs()
+    ensureStockListener()
+    ensureResultListener()
     loadItems()
-  } else if (timer) {
-    clearInterval(timer)
-    timer = null
+  } else {
+    if (timer) {
+      clearInterval(timer)
+      timer = null
+    }
+    if (pollTimer) {
+      clearInterval(pollTimer)
+      pollTimer = null
+    }
+    if (detail.value) unsubscribeFlashItem(detail.value.id)
+    // 弹层关闭不强制断 WS（用户端可能其他页面复用），仅清理本弹层订阅与监听
+    if (stockOff) {
+      stockOff()
+      stockOff = null
+    }
+    if (resultOff) {
+      resultOff()
+      resultOff = null
+    }
+    detail.value = null
+    activeId.value = 0
   }
 })
 
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
-  clearTimeout(pollTimer)
-  clearTimeout(fallbackTimer)
+  if (pollTimer) clearInterval(pollTimer)
+  if (stockOff) stockOff()
+  if (resultOff) resultOff()
+  disconnectFlashWs()
 })
 </script>
 
@@ -390,5 +473,11 @@ onBeforeUnmount(() => {
 }
 .flash-popup__actions {
   margin-top: 16px;
+}
+.flash-tip {
+  margin-top: 10px;
+  text-align: center;
+  font-size: 12px;
+  color: #ff5000;
 }
 </style>

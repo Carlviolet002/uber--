@@ -23,3 +23,8 @@ deploy/env-checklist.md
 *.log
 logs/
 sim-output/
+# lib
+.sim-lib/
+
+# history
+.history

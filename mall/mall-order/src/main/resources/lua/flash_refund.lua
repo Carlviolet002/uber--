@@ -1,26 +1,14 @@
--- 幂等回补：只有该 txId 的资格记录被成功移除，才加回库存并撤销限购
--- KEYS[1] = flash:tx:{itemId}:{round}     Hash  txId -> userId:now
--- KEYS[2] = flash:grab:{itemId}:{round}   Set   userId 限购名单
--- KEYS[3] = flash:stock:{itemId}:{round}  String 剩余库存
--- ARGV[1] = txId
--- 返回 1 真的回补了 / 0 已回补过（或不存在的 txId），保证重复执行不重复加库存
+-- 神抢手库存回补（退款 / 落单失败）
+-- KEYS[1] = flash:stock:{itemId}   KEYS[2] = flash:bought:{itemId}:{userId}
+-- ARGV[1] = num
+-- 返回：回补后的可用库存
 
-local txKey   = KEYS[1]
-local grabKey = KEYS[2]
-local stockKey = KEYS[3]
-local txId    = ARGV[1]
+local num = tonumber(ARGV[1])
+local stock = tonumber(redis.call('GET', KEYS[1]) or '0')
+redis.call('INCRBY', KEYS[1], num)
 
-local rec = redis.call('HGET', txKey, txId)
-if not rec then
-  return 0
-end
-
-if redis.call('HDEL', txKey, txId) == 1 then
-  redis.call('INCR', stockKey)
-  local userId = string.match(rec, '^([^:]+)')
-  if userId then
-    redis.call('SREM', grabKey, userId)
-  end
-  return 1
-end
-return 0
+local bought = tonumber(redis.call('GET', KEYS[2]) or '0')
+local after = bought - num
+if after < 0 then after = 0 end
+redis.call('SET', KEYS[2], tostring(after))
+return stock + num

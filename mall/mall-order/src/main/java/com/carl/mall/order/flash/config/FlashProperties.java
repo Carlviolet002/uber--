@@ -5,29 +5,24 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 /**
- * 秒杀配置外化：全部字段有默认值，yml 零改动；
- * 通过环境变量 MALL_FLASH_* 覆盖（Spring Boot relaxed binding）。
+ * 神抢手配置
  */
-@Data
 @Component
 @ConfigurationProperties(prefix = "mall.flash")
+@Data
 public class FlashProperties {
-
-    /** 活动总开关：false 时前端入口隐藏、后端 grab 直接拒绝，回退普通下单 */
+    /** 是否开启秒杀模块 */
     private boolean enabled = true;
-
-    /** Redis key 前缀，与普通订单缓存 o:* 隔离 */
-    private String redisPrefix = "flash:";
-
-    /** 开场前多少秒开始预热 */
-    private long preloadAheadSeconds = 30;
-
-    /** key TTL 在 endAt 基础上额外延长（支付超时 + 对账窗口） */
-    private long ttlExtraMinutes = 45;
-
-    /** Outbox eventType，同时作为 RabbitMQ routingKey */
-    private String eventType = "flash.grab";
-
-    /** 「排队中」结果缓存 TTL（秒），阶段 3 Consumer 会改为 SUCCESS */
-    private int resultTtlSeconds = 1800;
+    /** WS 不可用时前端降级轮询 */
+    private boolean wsFallbackEnabled = true;
+    /** 默认限购 */
+    private int perLimitDefault = 1;
+    /** 用户级抢购限流（令牌桶，个/秒） */
+    private int rateLimitUser = 5;
+    /** 全局抢购限流（令牌桶，个/秒） */
+    private int rateLimitGlobal = 200;
+    /** 对账定时（默认 30s） */
+    private String reconcileCron = "0/30 * * * * ?";
+    /** 抢购去重键 TTL（分钟） */
+    private int grabLogTtlMinutes = 10;
 }

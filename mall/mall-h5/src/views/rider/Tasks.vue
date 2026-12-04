@@ -141,6 +141,12 @@
 
     <!-- P1 骑手服务入口 -->
     <van-cell-group inset class="rider-tools">
+      <!-- M5 在线聊天入口，未读数由 chatStore 轮询 -->
+      <van-cell title="我的消息" is-link @click="router.push('/rider/chat')">
+        <template #value>
+          <van-badge v-if="chatStore.unread > 0" :content="chatStore.unread > 99 ? '99+' : chatStore.unread" />
+        </template>
+      </van-cell>
       <van-cell title="收入统计" is-link @click="router.push('/rider/income')" />
       <van-cell title="异常上报" is-link @click="router.push('/rider/report')" />
     </van-cell-group>
@@ -154,6 +160,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { useUserStore } from '../../stores/user'
+import { useChatStore } from '../../stores/chat'
 import {
   riderOrders,
   riderOnline,
@@ -169,6 +176,7 @@ import {
 
 const router = useRouter()
 const userStore = useUserStore()
+const chatStore = useChatStore()
 
 const nickname = computed(
   () => userStore.userInfo.nickname || userStore.userInfo.username || '骑手'
@@ -185,6 +193,7 @@ const grabbingNo = ref('') // 正在抢单的订单号
 let offlineHintShown = false // 离线提示防抖：10 秒轮询只提示一次
 let timer5 = null // 5 秒：位置上报 + 任务刷新（保留原有逻辑）
 let timer10 = null // 10 秒：抢单大厅 + 推荐单轮询
+let timerChat = null // 30 秒：M5 聊天未读红点
 
 // 状态名映射：9 备餐中(待取餐) / 4 待取餐 / 11 已送达待确认，其余沿用后端 statusName
 const statusNameOf = (o) => {
@@ -364,6 +373,9 @@ onMounted(async () => {
   }
   online.value = isOnline
   loadTasks()
+  // M5 聊天未读红点：与上线状态无关，进工作台即开始 30s 轮询
+  chatStore.refreshUnread('RIDER')
+  timerChat = setInterval(() => chatStore.refreshUnread('RIDER'), 30000)
   if (isOnline) {
     loadPool()
     loadRecommend()
@@ -375,6 +387,10 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   stopTimer5()
   stopTimer10()
+  if (timerChat) {
+    clearInterval(timerChat)
+    timerChat = null
+  }
 })
 </script>
 

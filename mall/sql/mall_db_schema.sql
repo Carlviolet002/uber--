@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS t_shop (
   lng DOUBLE NOT NULL,
   lat DOUBLE NOT NULL,
   phone VARCHAR(16),
+  category_name VARCHAR(64) COMMENT '店铺品类（金刚区分类）',
   status TINYINT NOT NULL DEFAULT 0,
   owner_user_id BIGINT COMMENT '归属商家账号ID（D6-C 新增，t_user.id）',
   create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -126,12 +127,10 @@ CREATE TABLE IF NOT EXISTS t_order (
   tableware INT DEFAULT 1,
   expect_time VARCHAR(50),
   reviewed TINYINT DEFAULT 0,
-  activity_id BIGINT NULL COMMENT '秒杀活动ID，NULL=普通订单',
-  flash_price DECIMAL(10,2) NULL COMMENT '秒杀成交价快照',
-  flash_item_id BIGINT NULL COMMENT '秒杀报名项ID，NULL=普通订单'
+  activity_item_id BIGINT COMMENT '神抢手活动项ID(非秒杀单为NULL)',
+  flash_price DECIMAL(10,2) COMMENT '秒杀快照价(非秒杀单为NULL)'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE INDEX idx_order_user ON t_order (user_id);
-CREATE INDEX idx_order_activity ON t_order (activity_id);
 CREATE INDEX idx_order_shop ON t_order (shop_id);
 CREATE INDEX idx_order_rider ON t_order (rider_id);
 CREATE INDEX idx_order_status ON t_order (status);
@@ -264,44 +263,3 @@ CREATE TABLE IF NOT EXISTS t_outbox (
   sent_time DATETIME NULL,
   KEY idx_outbox_status (status, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Outbox 事务消息表';
-
--- ---------- 秒杀活动（009）----------
--- 库存真源只在 t_flash_stock.stock；Redis 只做判定权威，开抢后禁止重设绝对值
-CREATE TABLE IF NOT EXISTS t_flash_activity (
-  id BIGINT PRIMARY KEY COMMENT '平台活动ID',
-  title VARCHAR(64) NOT NULL DEFAULT '神抢手' COMMENT '活动名称',
-  round INT NOT NULL DEFAULT 1 COMMENT '场次号（预留）',
-  limit_per_user INT NOT NULL DEFAULT 1 COMMENT '单商品限购',
-  start_at DATETIME NOT NULL COMMENT '开抢时间',
-  end_at DATETIME NOT NULL COMMENT '结束时间',
-  status TINYINT NOT NULL DEFAULT 0 COMMENT '0未开启/1已开启/2已结束',
-  enabled TINYINT NOT NULL DEFAULT 1 COMMENT '活动总开关',
-  deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除',
-  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX idx_flash_status_start_end (status, start_at, end_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='神抢手平台活动';
-
-CREATE TABLE IF NOT EXISTS t_flash_item (
-  id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '报名项ID=秒杀商品ID',
-  activity_id BIGINT NOT NULL COMMENT '所属活动',
-  shop_id BIGINT NOT NULL COMMENT '商家ID',
-  dish_id BIGINT NOT NULL COMMENT '菜品ID',
-  item_name VARCHAR(64) NOT NULL COMMENT '展示名，可填套餐名',
-  origin_price DECIMAL(10,2) NOT NULL COMMENT '优惠前价',
-  flash_price DECIMAL(10,2) NOT NULL COMMENT '优惠后价',
-  audit_status TINYINT NOT NULL DEFAULT 1 COMMENT '预留审核：1自动通过',
-  status TINYINT NOT NULL DEFAULT 0 COMMENT '0草稿/1已生效/2已下架',
-  deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除',
-  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX idx_item_activity_status (activity_id, status),
-  INDEX idx_item_shop_activity (shop_id, activity_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='神抢手商家报名商品';
-
-CREATE TABLE IF NOT EXISTS t_flash_stock (
-  item_id BIGINT PRIMARY KEY COMMENT '报名项ID',
-  stock INT NOT NULL COMMENT '库存唯一真源，WHERE stock>0 条件扣减兜底',
-  version INT NOT NULL DEFAULT 0 COMMENT '乐观锁版本号',
-  update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='秒杀库存账务表（按报名项）';

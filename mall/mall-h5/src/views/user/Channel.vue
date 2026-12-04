@@ -59,7 +59,7 @@ const channelName = computed(() => route.params.name || '')
 const config = ref(null)
 const activeCat = ref('全部')
 
-const filtered = computed(() => filterByCat(shops.value, activeCat.value))
+const filtered = computed(() => filterByCat(shops.value, activeCat.value, channelName.value))
 
 // 频道切换：重载配置 + 分类复位
 const load = async () => {

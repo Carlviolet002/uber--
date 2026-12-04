@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS t_shop (
   lng DOUBLE NOT NULL,
   lat DOUBLE NOT NULL,
   phone VARCHAR(16),
+  category_name VARCHAR(64),
   status TINYINT NOT NULL DEFAULT 0,
   owner_user_id BIGINT,
   create_time DATETIME DEFAULT CURRENT_TIMESTAMP,

@@ -36,6 +36,10 @@
           <van-icon name="arrow" color="#c8c9cc" />
         </div>
       </van-tab>
+      <!-- M5 在线聊天：三端复用的会话列表，内嵌模式（不重复渲染导航栏） -->
+      <van-tab title="在线聊天" :badge="chatStore.unread > 0 ? chatStore.unread : ''">
+        <ChatList embedded />
+      </van-tab>
     </van-tabs>
   </div>
 </template>
@@ -47,12 +51,15 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { useShopStatsStore } from '../../stores/shopStats'
+import { useChatStore } from '../../stores/chat'
 import { fetchAllOrders } from './composables/useShopStats'
 import { getPlatformMessages, markMessageRead } from '../../mock/shopMock'
 import { getShopReviews, messages as apiMessages, messageRead } from '@/api'
+import ChatList from '@/views/chat/ChatList.vue'
 
 const router = useRouter()
 const stats = useShopStatsStore()
+const chatStore = useChatStore()
 
 const active = ref(0)
 const platformMsgs = ref([])
@@ -115,6 +122,7 @@ async function loadPlatformMessages() {
 }
 
 onMounted(async () => {
+  chatStore.refreshUnread('SHOP')
   try {
     const shopId = await stats.ensureShopId()
     // 平台消息（real 优先，shopMock 降级）

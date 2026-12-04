@@ -34,7 +34,7 @@ import AdminDispatch from '../views/admin/Dispatch.vue'
 const AdminDashboard = () => import('../views/admin/DataDashboard.vue')
 const AdminReviewManage = () => import('../views/admin/ReviewManage.vue')
 const AdminSimulation = () => import('../views/admin/SimulationCompare.vue')
-const AdminFlashManage = () => import('../views/admin/FlashManage.vue')
+const AdminFlash = () => import('../views/admin/FlashManage.vue')
 // 403 页面
 import Forbidden from '../views/Forbidden.vue'
 // 门户页与商家端页面：懒加载（商家端由业务侧同步开发）
@@ -50,6 +50,10 @@ const ShopPromote = () => import('../views/shop/Promote.vue')
 const ShopMe = () => import('../views/shop/Me.vue')
 const ShopCustomers = () => import('../views/shop/Customers.vue')
 const ShopReviews = () => import('../views/shop/Reviews.vue')
+const ShopFlash = () => import('../views/shop/FlashSignup.vue')
+// M5 聊天模块：三端复用同一套会话列表 + 聊天室
+const ChatList = () => import('../views/chat/ChatList.vue')
+const ChatRoom = () => import('../views/chat/ChatRoom.vue')
 
 const routes = [
   { path: '/', redirect: '/portal' },
@@ -78,7 +82,10 @@ const routes = [
       { path: 'channel/:name', component: UserChannel, meta: { title: '频道' } },
       { path: 'favorites', component: UserFavorites, meta: { title: '我的收藏' } },
       { path: 'coupons/manage', component: UserCouponManage, meta: { title: '券管理' } },
-      { path: 'service', component: UserService, meta: { title: '客服中心' } }
+      { path: 'service', component: UserService, meta: { title: '客服中心' } },
+      // M5：聊天室需要全屏，meta.hideTabbar 由 UserLayout 读取后隐藏底部 4 Tab
+      { path: 'chat', component: ChatList, meta: { title: '我的消息' } },
+      { path: 'chat/:sessionId', component: ChatRoom, meta: { title: '在线沟通', hideTabbar: true } }
     ]
   },
   // ===== 商家端（布局壳 + 子路由，底部 5 Tab：订单/消息/店铺/推广/我的） =====
@@ -97,7 +104,11 @@ const routes = [
       { path: 'promote', component: ShopPromote, meta: { title: '推广中心' } },
       { path: 'me', component: ShopMe, meta: { title: '我的' } },
       { path: 'customers', component: ShopCustomers, meta: { title: '顾客管理' } },
-      { path: 'reviews', component: ShopReviews, meta: { title: '评价管理' } }
+      { path: 'reviews', component: ShopReviews, meta: { title: '评价管理' } },
+      { path: 'flash', component: ShopFlash, meta: { title: '神抢手报名' } },
+      // M5：会话列表（也在 Messages.vue 第 3 个 Tab 内嵌，两条路径都可进）
+      { path: 'chat', component: ChatList, meta: { title: '在线聊天' } },
+      { path: 'chat/:sessionId', component: ChatRoom, meta: { title: '与顾客沟通', hideTabbar: true } }
     ]
   },
   // ===== 骑手端 =====
@@ -106,6 +117,9 @@ const routes = [
   { path: '/rider/task/:no', component: RiderTaskDetail, meta: { title: '任务详情', requiresAuth: true, roles: ['RIDER'] } },
   { path: '/rider/income', component: RiderIncome, meta: { title: '收入统计', requiresAuth: true, roles: ['RIDER'] } },
   { path: '/rider/report', component: RiderReport, meta: { title: '异常上报', requiresAuth: true, roles: ['RIDER'] } },
+  // M5 骑手端聊天（骑手端无 Layout 壳，为平铺独立路由）
+  { path: '/rider/chat', component: ChatList, meta: { title: '我的消息', requiresAuth: true, roles: ['RIDER'] } },
+  { path: '/rider/chat/:sessionId', component: ChatRoom, meta: { title: '与顾客沟通', requiresAuth: true, roles: ['RIDER'] } },
   // ===== 管理端 =====
   { path: '/admin/login', redirect: '/portal' },
   {
@@ -122,7 +136,7 @@ const routes = [
       { path: 'reviews', component: AdminReviewManage, meta: { title: '评价管理' } },
       { path: 'dispatch', component: AdminDispatch, meta: { title: '派单管理' } },
       { path: 'simulation', component: AdminSimulation, meta: { title: '策略仿真对比' } },
-      { path: 'flash', component: AdminFlashManage, meta: { title: '神抢手活动' } }
+      { path: 'flash', component: AdminFlash, meta: { title: '神抢手管理' } }
     ]
   },
   // ===== 403 =====

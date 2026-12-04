@@ -1,6 +1,6 @@
 <template>
   <!-- 门户页：美团风格入口，登录 + 四端身份选择 -->
-  <div class="portal app-canvas">
+  <div class="portal">
     <!-- 顶部 Hero：黄色渐变 + 圆角下沿 + 装饰搜索框 -->
     <div class="hero">
       <div class="hero-inner">

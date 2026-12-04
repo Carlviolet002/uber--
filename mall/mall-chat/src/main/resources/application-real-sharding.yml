@@ -1,0 +1,7 @@
+# 分片模式 profile（mall-chat）
+# 激活方式：--spring.profiles.active=real,sharding
+# 需先执行 sql/sharding/001~006 建表迁移，并准备好 3306/3307 两个 MySQL 实例
+mall:
+  sharding:
+    enabled: true
+    config: sharding-chat.yaml

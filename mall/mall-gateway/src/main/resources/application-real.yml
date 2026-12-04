@@ -35,12 +35,28 @@ spring:
             - Path=/api/order/**
           filters:
             - StripPrefix=1
+        - id: mall-flash-route
+          uri: lb://mall-order
+          predicates:
+            - Path=/api/flash/**
+          filters:
+            - StripPrefix=1
         - id: mall-dispatch-route
           uri: lb://mall-dispatch
           predicates:
             - Path=/api/dispatch/**
           filters:
             - StripPrefix=1
+        - id: mall-chat-route
+          uri: lb://mall-chat
+          predicates:
+            - Path=/api/chat/**
+          filters:
+            - StripPrefix=1
+        - id: mall-chat-ws-route
+          uri: lb://mall-chat
+          predicates:
+            - Path=/ws/chat**
         - id: mall-order-ws-route
           uri: lb://mall-order
           predicates:

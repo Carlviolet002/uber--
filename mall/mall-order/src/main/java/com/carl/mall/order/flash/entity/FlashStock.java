@@ -8,18 +8,19 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 /**
- * 秒杀库存账务：MySQL 侧唯一库存真源，按报名项 itemId 维度。
+ * 神抢手库存账本（真实可售量，独立库存服务；version 乐观锁）
  */
 @Data
 @TableName("t_flash_stock")
 public class FlashStock {
 
-    @TableId(value = "item_id", type = IdType.INPUT)
+    @TableId(value = "id", type = IdType.AUTO)
+    private Long id;
     private Long itemId;
-
-    private Integer stock;
-
-    private Integer version;
-
+    private Integer total;
+    private Integer available;
+    private Integer sold;
+    private Long version;
+    private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

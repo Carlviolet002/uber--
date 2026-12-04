@@ -1,8 +1,8 @@
 <template>
   <!-- 商家端布局壳：白底品牌条 + 页面内容 + 底部 5 Tab 导航（订单/消息/店铺/推广/我的） -->
-  <div class="shop-layout app-canvas">
-    <!-- 顶部白底品牌条 -->
-    <div class="shop-header">
+  <div class="shop-layout">
+    <!-- 顶部白底品牌条（M5 全屏聊天室时隐藏，避免与聊天室导航栏重复） -->
+    <div v-if="!route.meta.hideTabbar" class="shop-header">
       <div class="header-left" @click="router.push('/shop/home')">
         <span class="header-logo">M</span>
         <span class="header-title">商家中心</span>
@@ -21,6 +21,7 @@
 
     <!-- 底部 5 Tab 导航 -->
     <van-tabbar
+      v-if="!route.meta.hideTabbar"
       fixed
       :model-value="activeTab"
       active-color="#FFC300"
@@ -28,7 +29,7 @@
       @change="onTabChange"
     >
       <van-tabbar-item icon="orders-o" :badge="stats.pendingCount || ''">订单</van-tabbar-item>
-      <van-tabbar-item icon="chat-o" :badge="stats.unreadCount ? '' : ''" :dot="stats.unreadCount > 0">消息</van-tabbar-item>
+      <van-tabbar-item icon="chat-o" :dot="stats.unreadCount > 0 || chatStore.unread > 0">消息</van-tabbar-item>
       <van-tabbar-item icon="shop-o">店铺</van-tabbar-item>
       <van-tabbar-item icon="gift-o">推广</van-tabbar-item>
       <van-tabbar-item icon="user-o">我的</van-tabbar-item>
@@ -41,18 +42,20 @@
 import { computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useShopStatsStore } from '../../stores/shopStats'
+import { useChatStore } from '../../stores/chat'
 import { shopDetail } from '@/api'
 
 const route = useRoute()
 const router = useRouter()
 const stats = useShopStatsStore()
+const chatStore = useChatStore()
 
 // Tab 配置与路径映射
 const TABS = [
   { name: '订单', path: '/shop/orders', match: ['/shop/orders', '/shop/order/'] },
-  { name: '消息', path: '/shop/messages', match: ['/shop/messages'] },
+  { name: '消息', path: '/shop/messages', match: ['/shop/messages', '/shop/chat'] },
   { name: '店铺', path: '/shop/store', match: ['/shop/store', '/shop/dishes'] },
-  { name: '推广', path: '/shop/promote', match: ['/shop/promote'] },
+  { name: '推广', path: '/shop/promote', match: ['/shop/promote', '/shop/flash'] },
   { name: '我的', path: '/shop/me', match: ['/shop/me', '/shop/customers', '/shop/reviews'] }
 ]
 
@@ -84,9 +87,11 @@ onMounted(async () => {
   // 布局级轮询：待接单角标 + 消息未读红点 30s 刷新（refreshUnread 内置 real→mock 静默降级）
   await stats.refreshPending()
   stats.refreshUnread()
+  chatStore.refreshUnread('SHOP')
   pollTimer = setInterval(() => {
     stats.refreshPending()
     stats.refreshUnread()
+    chatStore.refreshUnread('SHOP')
   }, 30000)
 })
 

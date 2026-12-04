@@ -1,0 +1,47 @@
+# 分库分表规则（mall-chat，ShardingSphere 5.4.1）
+# 由 ShardingDataSourceConfig 读取；仅当 mall.sharding.enabled=true 时生效
+# 两片落两个独立 MySQL 实例：ds0=3306/mall_chat_0, ds1=3307/mall_chat_1
+dataSources:
+  ds0:
+    dataSourceClassName: com.zaxxer.hikari.HikariDataSource
+    driverClassName: com.mysql.cj.jdbc.Driver
+    jdbcUrl: ${MALL_CHAT_DS0_URL:jdbc:mysql://localhost:3306/mall_db?serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${MALL_CHAT_DS0_USER:mall}
+    password: ${MALL_CHAT_DS0_PASS:mall@123}
+  ds1:
+    dataSourceClassName: com.zaxxer.hikari.HikariDataSource
+    driverClassName: com.mysql.cj.jdbc.Driver
+    jdbcUrl: ${MALL_CHAT_DS1_URL:jdbc:mysql://localhost:3307/mall_db?serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${MALL_CHAT_DS1_USER:mall}
+    password: ${MALL_CHAT_DS1_PASS:mall@123}
+
+rules:
+  - !SHARDING
+    tables:
+      t_chat_message:
+        actualDataNodes: ds${0..1}.t_chat_message_${0..1}
+        databaseStrategy:
+          standard:
+            shardingColumn: session_id
+            shardingAlgorithmName: db-mod
+        tableStrategy:
+          standard:
+            shardingColumn: session_id
+            shardingAlgorithmName: tbl-mod
+    shardingAlgorithms:
+      db-mod:
+        type: MOD
+        props:
+          sharding-count: 2
+      tbl-mod:
+        type: MOD
+        props:
+          sharding-count: 2
+  # 广播表在 5.4.1 是独立规则
+  - !BROADCAST
+    tables:
+      - t_chat_session
+      - t_chat_session_member
+
+props:
+  sql-show: true

@@ -7,6 +7,7 @@ import com.carl.mall.order.dto.RiderActionDTO;
 import com.carl.mall.order.dto.ShopActionDTO;
 import com.carl.mall.order.service.OrderService;
 import com.carl.mall.order.service.ReviewService;
+import com.carl.mall.order.vo.OrderParticipantsVO;
 import com.carl.mall.order.vo.OrderStatusVO;
 import com.carl.mall.order.vo.OrderVO;
 import com.carl.mall.order.vo.ReviewVO;
@@ -158,5 +159,19 @@ public class InternalOrderController {
     @GetMapping("/{orderNo}/status")
     public Result<OrderStatusVO> statusOf(@PathVariable String orderNo) {
         return Result.ok(orderService.statusOf(orderNo));
+    }
+
+    /**
+     * 订单参与者（用户 / 商家 / 骑手 / 状态），供聊天服务校验会话归属。
+     */
+    @GetMapping("/{orderNo}/participants")
+    public Result<OrderParticipantsVO> participants(@PathVariable String orderNo) {
+        return Result.ok(orderService.participants(orderNo));
+    }
+
+    /** 按订单主键查参与者（聊天会话详情用；orderNo 路径含特殊字符时更稳） */
+    @GetMapping("/id/{orderId}/participants")
+    public Result<OrderParticipantsVO> participantsById(@PathVariable Long orderId) {
+        return Result.ok(orderService.participantsById(orderId));
     }
 }
