@@ -37,9 +37,12 @@ public class OrderGeneShardingAlgorithm implements ComplexKeysShardingAlgorithm<
         Set<String> result = new LinkedHashSet<>();
 
         // 1. 优先 user_id：直接取模
+        //    必须用 Math.floorMod：Java 的 % 对负数返回负数（-1 % 2 = -1），
+        //    会得到非法后缀 _-1 → 匹配失败 → 兜底落到第一个分片，造成路由错片；
+        //    生成端（OrderService.genOrderNo）用的正是 Math.floorMod，两端必须一致。
         if (userIds != null && !userIds.isEmpty()) {
             for (Comparable<?> v : userIds) {
-                result.add(routeByMod(availableTargetNames, toLong(v) % 2));
+                result.add(routeByMod(availableTargetNames, Math.floorMod(toLong(v), 2)));
             }
             return result;
         }

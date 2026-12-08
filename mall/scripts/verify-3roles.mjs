@@ -36,11 +36,14 @@ async function req(method, path, { token, body, expectStatus } = {}) {
 }
 
 const ts = Date.now();
+// 注册接口认的是 roles 数组（位掩码来源），不是单值 role。
+// 旧脚本传 role:'SHOP' 会被忽略，导致所有账号都注册成 USER。
 const acc = {
-  user:  { username: 'vuser_'  + ts, password: 'test123', role: 'USER',  nickname: '验用户' },
-  shop:  { username: 'vshop_'  + ts, password: 'test123', role: 'SHOP',  nickname: '验商家' },
-  rider: { username: 'vrider_' + ts, password: 'test123', role: 'RIDER', nickname: '验骑手' },
+  user:  { username: 'vuser_'  + ts, password: 'test123', roles: ['USER'],  nickname: '验用户' },
+  shop:  { username: 'vshop_'  + ts, password: 'test123', roles: ['SHOP'],  nickname: '验商家' },
+  rider: { username: 'vrider_' + ts, password: 'test123', roles: ['RIDER'], nickname: '验骑手' },
 };
+const roleName = { user: 'USER', shop: 'SHOP', rider: 'RIDER' };
 const tokens = {};
 
 async function main() {
@@ -55,7 +58,7 @@ async function main() {
     const a = acc[k];
     const r = await req('POST', '/api/user/register', { body: a });
     ok(r.ok && (r.json?.code === undefined || r.json?.code === 0 || r.json?.code === 200),
-       `注册 ${a.role} 账号 ${a.username}`, `HTTP ${r.status}`);
+       `注册 ${roleName[k]} 账号 ${a.username}`, `HTTP ${r.status}`);
   }
 
   // ---------- 2) 各自端登录 + 角色校验 ----------
@@ -67,8 +70,8 @@ async function main() {
     const role = r.json?.data?.role;
     const tk = r.json?.data?.token;
     tokens[k] = tk;
-    ok(r.ok && !!tk, `${a.role} 登录获取 token`);
-    ok(role === a.role, `${a.role} 登录返回角色=${role}`, `期望 ${a.role}`);
+    ok(r.ok && !!tk, `${roleName[k]} 登录获取 token`);
+    ok(role === roleName[k], `${roleName[k]} 登录返回角色=${role}`, `期望 ${roleName[k]}`);
   }
   // RIDER 走 /api/dispatch/rider/login
   {

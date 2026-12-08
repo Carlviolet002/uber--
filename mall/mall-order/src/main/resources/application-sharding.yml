@@ -1,0 +1,15 @@
+# 分片模式 profile（mall-order）
+# 激活方式：--spring.profiles.active=real,sharding
+# 前置：sql/sharding/001~006 已执行，3306(ds0) / 3307(ds1) 两个 MySQL 实例可用
+#
+# ⚠️ 分片规则不在这里也不在 yaml 里 —— 全部写在代码中：
+#    mall-order/src/main/java/com/carl/mall/order/config/ShardingDataSourceConfig.java
+#    原因：ShardingSphere 5.4.1 的 YamlShardingSphereDataSourceFactory 与 Spring Boot 3.2
+#    的 snakeyaml 2.2 不兼容（NoSuchMethodError: Representer.<init>()），YAML 方式不可用。
+mall:
+  sharding:
+    enabled: true
+    # 连接池大小（每个物理库一个池）
+    pool-size: 10
+    # 打印 Actual SQL，便于验收分片路由
+    sql-show: true

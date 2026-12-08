@@ -81,10 +81,10 @@
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- 分库分表 -->
+        <!-- 分库分表（5.5+ 聚合包，snakeyaml 2.2 与 Spring Boot 3.2 对齐） -->
         <dependency>
             <groupId>org.apache.shardingsphere</groupId>
-            <artifactId>shardingsphere-jdbc-core</artifactId>
+            <artifactId>shardingsphere-jdbc</artifactId>
         </dependency>
         <!-- Java 21 无内置 JAXB，ShardingSphere standalone 仓库初始化必需 -->
         <dependency>
@@ -99,7 +99,6 @@
             <groupId>com.sun.xml.bind</groupId>
             <artifactId>jaxb-core</artifactId>
         </dependency>
-
     </dependencies>
 
     <build>

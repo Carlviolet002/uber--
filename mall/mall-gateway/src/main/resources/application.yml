@@ -62,7 +62,8 @@ spring:
 mall:
   jwt:
     secret: ${MALL_JWT_SECRET:mall-dispatch-bishe-jwt-secret-key-2026-carl-ok-1234567890}
-    whitelist: ${MALL_JWT_WHITELIST:/api/user/login,/api/user/register,/api/dispatch/rider/login,/actuator/**}
+    # /api/flash/menu 为秒杀静态菜单，公开可缓存（nginx CDN 预热 + 未登录浏览均需 200）
+    whitelist: ${MALL_JWT_WHITELIST:/api/user/login,/api/user/register,/api/dispatch/rider/login,/api/flash/menu,/actuator/**}
 
 # OP-5 可观测性：网关暴露健康检查与 Prometheus 指标端点（并加白名单免鉴权）
 management:

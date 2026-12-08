@@ -15,7 +15,8 @@ import java.time.LocalDateTime;
 @TableName("t_chat_session_member")
 public class ChatSessionMember {
 
-    @TableId(value = "id", type = IdType.AUTO)
+    /** 广播表主键：雪花 ID（同 ChatSession，避免 ds0/ds1 自增分裂） */
+    @TableId(value = "id", type = IdType.ASSIGN_ID)
     private Long id;
 
     private Long sessionId;

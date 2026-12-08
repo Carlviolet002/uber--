@@ -1,5 +1,7 @@
 package com.carl.mall.order.vo;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -12,6 +14,8 @@ import java.util.List;
 @Data
 public class OrderVO {
 
+    /** 订单主键为雪花 ID（19 位），序列化为字符串避免 JS Number 精度丢失 */
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long orderId;
 
     private String orderNo;

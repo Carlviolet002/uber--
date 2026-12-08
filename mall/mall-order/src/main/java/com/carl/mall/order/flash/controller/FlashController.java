@@ -55,12 +55,13 @@ public class FlashController {
     /**
      * 秒杀菜单静态层（CDN 可缓存）：只含菜品名/价格/限购/总数等静态字段，
      * 不含实时库存。动态库存由 WS 订阅推送。前端优先走本接口，未命中缓存也可回源。
+     *
+     * <p>公开接口（不做登录/角色校验）：菜单是纯商品信息，不含任何用户数据。
+     * 若要求登录才可访问，nginx 的 CDN 预热与未登录浏览都会 401，
+     * 动静分离/CDN 收益无法成立。抢购类接口（/grab、/grab/result）仍严格鉴权。
      */
     @GetMapping("/menu")
-    public Result<List<FlashMenuVO>> menu(
-            @RequestHeader(value = CommonConstant.HEADER_USER_ROLES, defaultValue = "1") long roles,
-            @RequestParam Long activityId) {
-        requireUser(roles);
+    public Result<List<FlashMenuVO>> menu(@RequestParam Long activityId) {
         return Result.ok(itemService.listMenuByActivity(activityId));
     }
 

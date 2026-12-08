@@ -65,7 +65,7 @@ mall:
   jwt:
     # 与 mock 模式同值（必配：不补则 real 模式登录被 401 拦截）
     secret: ${MALL_JWT_SECRET:mall-dispatch-bishe-jwt-secret-key-2026-carl-ok-1234567890}
-    whitelist: ${MALL_JWT_WHITELIST:/api/user/login,/api/user/register,/api/dispatch/rider/login}
+    whitelist: ${MALL_JWT_WHITELIST:/api/user/login,/api/user/register,/api/dispatch/rider/login,/api/flash/menu}
 logging:
   console:
     encoding: UTF-8

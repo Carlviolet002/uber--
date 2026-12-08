@@ -1,6 +1,7 @@
 package com.carl.mall.order.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.carl.mall.common.cache.CacheService;
 import com.carl.mall.common.discovery.ServiceEndpointResolver;
@@ -38,6 +39,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -282,8 +284,9 @@ public class OrderService {
         BigDecimal payAmount = total;
 
         // 5. 独立事务落库（远程调用已全部完成，事务只包本地写）。
-        //    OP-3：order.created / order.timeout 事件在 persistOrder 内与订单【同一事务】写入 t_outbox，
-        //    由 OutboxService 调度投递（至少一次），消除"提交后发 MQ 但崩溃丢事件"的窗口。
+        //    事务边界：仅 t_order + t_order_detail（同分片，本地事务原子）。
+        //    状态日志 / outbox 事件走 REQUIRES_NEW 独立事务 —— 它们只建在 ds0，订单落到 ds1 时
+        //    本就跨库，同事务既不原子又会让辅助写失败拖垮订单，故按「辅助动作失败不影响主链路」处理。
         Order saved = self.persistOrder(userId, dto, addressLng, addressLat, shopLng, shopLat,
                 total, payAmount, details, now, idempotentKey);
 
@@ -299,14 +302,8 @@ public class OrderService {
                               double shopLng, double shopLat,
                               BigDecimal total, BigDecimal payAmount, List<OrderDetail> details,
                               LocalDateTime now, String idempotentKey) {
-        // 分片基因法：订单号末位 = user_id % 2，使按 order_no 查询时可路由到与 user_id 相同的分片。
-        // 时间戳(14) + 3 位随机(100~999) + 1 位基因(0/1) = 18 位。非分片模式下基因位是普通数字，不影响业务含义。
-        int gene = (int) Math.floorMod(userId, 2L);
-        String orderNo = new SimpleDateFormat("yyyyMMddHHmmss").format(new Date())
-                + String.format("%03d", ThreadLocalRandom.current().nextInt(100, 1000))
-                + gene;
         Order order = new Order();
-        order.setOrderNo(orderNo);
+        order.setOrderNo(genOrderNo(userId));
         order.setUserId(userId);
         order.setShopId(dto.getShopId());
         order.setAddressLng(addressLng);
@@ -326,18 +323,35 @@ public class OrderService {
         order.setTableware(dto.getTableware() == null ? 0 : dto.getTableware());
         order.setExpectTime(dto.getExpectTime());
         order.setUniqToken(idempotentKey);
-        try {
-            orderMapper.insert(order);
-        } catch (DuplicateKeyException e) {
-            // 幂等兜底：Redis 过期后用户用同一 idempotentKey 重试时，唯一约束拦截重复插入，
-            // 直接返回已存在的订单（与首单结果一致），避免生成重复订单。
-            log.warn("[persistOrder] 幂等命中（uniq_token 重复）idempotentKey={}", idempotentKey);
-            Order existing = orderMapper.selectOne(
-                    new LambdaQueryWrapper<Order>().eq(Order::getUniqToken, idempotentKey));
-            if (existing != null) {
-                return existing;
+        // 插入重试：恢复 UNIQUE 后，DuplicateKeyException 可能来自两个唯一键，语义完全不同 ——
+        //   1) uk_uniq_token 冲突 → 同一 idempotentKey 的重复下单，直接返回已存在订单（幂等）；
+        //   2) uk_order_no  冲突 → 订单号随机位撞车，重新生成订单号重试（不是幂等，不能返回他人订单）。
+        // 随机位已扩到 6 位（90 万种），连续撞车概率极低，重试 3 次足够兜底。
+        Order inserted = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (attempt > 0) {
+                order.setOrderNo(genOrderNo(userId));
             }
-            throw e;
+            try {
+                orderMapper.insert(order);
+                inserted = order;
+                break;
+            } catch (DuplicateKeyException e) {
+                // 带分片键 userId 查询，避免全路由；limit 1 防止跨片同 token 导致多行异常
+                Order existing = orderMapper.selectOne(
+                        new LambdaQueryWrapper<Order>()
+                                .eq(Order::getUserId, userId)
+                                .eq(Order::getUniqToken, idempotentKey)
+                                .last("limit 1"));
+                if (existing != null) {
+                    log.warn("[persistOrder] 幂等命中（uniq_token 重复）idempotentKey={}", idempotentKey);
+                    return existing;
+                }
+                log.warn("[persistOrder] 订单号冲突，重新生成重试 attempt={} orderNo={}", attempt, order.getOrderNo());
+            }
+        }
+        if (inserted == null) {
+            throw new BizException("订单号生成冲突，请重试");
         }
 
         long orderId = order.getId();
@@ -345,17 +359,48 @@ public class OrderService {
             d.setOrderId(orderId);
             // 绑定表分片键：明细冗余订单的 user_id，保证 t_order_detail 与 t_order 同片
             d.setUserId(userId);
+            // 🔴 insertBatch 是手写 SQL，不走 MP 的 insert，@TableId(ASSIGN_ID) 不会自动填雪花id；
+            //    而分片表 id 已去掉 AUTO_INCREMENT，不显式赋值会报 Field 'id' doesn't have a default value。
+            if (d.getId() == null) {
+                d.setId(IdWorker.getId());
+            }
         }
+        // 主事务内只保留「同物理分片」的 t_order + t_order_detail：这两张表按 user_id 绑定同片，
+        // 本地事务即可保证原子性（订单落库但明细丢失这类真故障不存在）。
         orderDetailMapper.insertBatch(details);
-        writeLog(order.getId(), null, OrderStatus.PENDING_PAY, "USER", userId);
-        cacheService.set(idempotentKey, orderNo, IDEMPOTENT_TTL_SECONDS);
+        cacheService.set(idempotentKey, order.getOrderNo(), IDEMPOTENT_TTL_SECONDS);
 
-        // OP-3 Outbox：与订单同事务写入事件（事务提交即事件必达 outbox，回滚则一并回滚）
+        // ⚠️ 以下两项是「辅助 / 最终一致」动作，走独立事务（REQUIRES_NEW），不参与订单事务：
+        // t_order_status_log 与 t_outbox 只建在 ds0（3306），当订单落到 ds1（3307，奇数用户）时
+        // 本就是跨物理库写入，同事务既无法保证原子，又会让辅助写失败拖垮订单成立。
+        try {
+            self.writeStatusLogNewTx(order.getId(), null, OrderStatus.PENDING_PAY, "USER", userId);
+        } catch (Exception e) {
+            log.warn("[persistOrder] 状态日志写入失败（不影响订单成立）orderNo={} err={}",
+                    order.getOrderNo(), e.toString());
+        }
+        try {
+            registerOrderEvents(order, dto, shopLng, shopLat, addressLng, addressLat);
+        } catch (Exception e) {
+            log.warn("[persistOrder] outbox 事件登记失败（不影响订单成立）orderNo={} err={}",
+                    order.getOrderNo(), e.toString());
+        }
+        return order;
+    }
+
+    /**
+     * 登记订单领域事件（独立事务）。
+     *
+     * <p>OP-3 Outbox 模式：事件与订单分属不同事务，但保证「订单已落库后事件一定被登记」
+     * （登记失败仅 warn，可通过补偿/重放修复）；由 OutboxService 定时投递，至少一次送达。
+     */
+    private void registerOrderEvents(Order order, CreateOrderDTO dto, double shopLng, double shopLat,
+                                     double addressLng, double addressLat) {
         // 自提单不登记 order.created —— 从源头保证它不会进入派单池被指派给骑手
         if (!isPickup(dto)) {
             OrderTask task = new OrderTask();
             task.setOrderId(order.getId());
-            task.setOrderNo(orderNo);
+            task.setOrderNo(order.getOrderNo());
             task.setShopId(dto.getShopId());
             task.setShopLng(shopLng);
             task.setShopLat(shopLat);
@@ -363,13 +408,43 @@ public class OrderService {
             task.setAddressLat(addressLat);
             task.setExpectedMinutes(DEFAULT_PROMISE_MINUTES);
             task.setCreatedAt(System.currentTimeMillis());
-            outboxService.enqueue("order.created", task, 0L);
+            self.enqueueOutboxNewTx("order.created", task, 0L);
         }
         // D6-B 延迟关单：mqTimeout 开启时登记延迟投递事件，由投递器经 x.order.delay 延迟投递
         if (mqTimeoutEnabled) {
-            outboxService.enqueue("order.timeout", orderNo, payTimeoutMinutes);
+            self.enqueueOutboxNewTx("order.timeout", order.getOrderNo(), payTimeoutMinutes);
         }
-        return order;
+    }
+
+    /**
+     * 状态日志独立事务（REQUIRES_NEW）：必须经 self 代理调用才会生效。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public void writeStatusLogNewTx(Long orderId, Integer fromStatus, Integer toStatus,
+                                    String operatorType, Long operatorId) {
+        writeLog(orderId, fromStatus, toStatus, operatorType, operatorId);
+    }
+
+    /**
+     * Outbox 登记独立事务（REQUIRES_NEW）：必须经 self 代理调用才会生效。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public void enqueueOutboxNewTx(String eventType, Object payload, long delaySeconds) {
+        outboxService.enqueue(eventType, payload, delaySeconds);
+    }
+
+    /**
+     * 生成订单号：yyyyMMddHHmmss(14) + 6 位随机(100000~999999) + 1 位基因(0/1) = 21 位。
+     *
+     * <p>基因法：末位 = user_id % 2，使按 order_no 查询时可路由到与 user_id 相同的分片。
+     * <p>随机位从 3 位扩到 6 位（900 → 90 万种）：恢复单片 UNIQUE 后，同用户同秒撞号会抛
+     * DuplicateKeyException 导致下单失败，扩位把撞号概率降到可忽略。
+     */
+    private String genOrderNo(Long userId) {
+        int gene = (int) Math.floorMod(userId, 2L);
+        return new SimpleDateFormat("yyyyMMddHHmmss").format(new Date())
+                + String.format("%06d", ThreadLocalRandom.current().nextInt(100000, 1000000))
+                + gene;
     }
 
     /**

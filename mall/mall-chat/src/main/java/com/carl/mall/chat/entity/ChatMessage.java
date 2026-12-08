@@ -1,5 +1,6 @@
 package com.carl.mall.chat.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -16,9 +17,16 @@ import java.time.LocalDateTime;
 @TableName("t_chat_message")
 public class ChatMessage {
 
-    @TableId(value = "id", type = IdType.AUTO)
+    /**
+     * 雪花 ID（ASSIGN_ID，19 位）。
+     * 分片表 t_chat_message_0/1 自增会跨片重复，而 id 兼作「已读游标」被比较，
+     * 必须全局单调唯一；对外由 ChatMessageVO 转字符串避免 JS 精度丢失。
+     */
+    @TableId(value = "id", type = IdType.ASSIGN_ID)
     private Long id;
 
+    /** 分片键。🔴 UPDATE 时排除，否则 updateById 会被 ShardingSphere 拒绝（不能改分片键） */
+    @TableField(updateStrategy = FieldStrategy.NEVER)
     private Long sessionId;
 
     private Long senderId;

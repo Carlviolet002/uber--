@@ -1,0 +1,13 @@
+# 分片模式 profile（mall-chat）
+# 激活方式：--spring.profiles.active=real,sharding
+# 前置：sql/sharding/001~006 已执行，3306(ds0) / 3307(ds1) 两个 MySQL 实例可用
+#
+# ⚠️ 分片规则写在代码中，不在 yaml：
+#    mall-chat/src/main/java/com/carl/mall/chat/config/ShardingDataSourceConfig.java
+#    原因：ShardingSphere 5.4.1 的 YamlShardingSphereDataSourceFactory 与 Spring Boot 3.2
+#    的 snakeyaml 2.2 不兼容（NoSuchMethodError: Representer.<init>()），YAML 方式不可用。
+mall:
+  sharding:
+    enabled: true
+    pool-size: 10
+    sql-show: true

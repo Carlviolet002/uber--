@@ -101,4 +101,19 @@ class OrderGeneShardingAlgorithmTest {
         Collection<String> result = alg.doSharding(TABLES, value);
         assertTrue(result.containsAll(TABLES));
     }
+
+    @Test
+    void negativeUserIdRoutesByFloorMod() {
+        // 负数 user_id：Java 的 % 会得到 -1（非法后缀 → 误落第一个分片），
+        // 必须用 Math.floorMod：-1 → 1，-2 → 0，与生成端 genOrderNo 保持一致。
+        ComplexKeysShardingValue<Comparable<?>> minusOne =
+                new ComplexKeysShardingValue<>("t_order",
+                        Map.of("user_id", List.of(-1L)), Map.of());
+        assertEquals("t_order_1", alg.doSharding(TABLES, minusOne).iterator().next());
+
+        ComplexKeysShardingValue<Comparable<?>> minusTwo =
+                new ComplexKeysShardingValue<>("t_order",
+                        Map.of("user_id", List.of(-2L)), Map.of());
+        assertEquals("t_order_0", alg.doSharding(TABLES, minusTwo).iterator().next());
+    }
 }

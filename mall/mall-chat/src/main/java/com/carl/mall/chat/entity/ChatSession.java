@@ -15,7 +15,12 @@ import java.time.LocalDateTime;
 @TableName("t_chat_session")
 public class ChatSession {
 
-    @TableId(value = "id", type = IdType.AUTO)
+    /**
+     * 广播表主键：雪花 ID（ASSIGN_ID）。
+     * t_chat_session 是广播表，同一行会写入 ds0 / ds1 两份；若用 AUTO_INCREMENT，
+     * 两实例各自计数会产生不同 id，导致 session_id 指向错乱，故必须应用侧生成。
+     */
+    @TableId(value = "id", type = IdType.ASSIGN_ID)
     private Long id;
 
     /** 订单ID（与订单服务一致） */

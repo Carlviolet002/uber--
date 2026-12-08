@@ -49,7 +49,8 @@ const chatStore = useChatStore()
 
 const role = chatRoleOf(route.path)
 const prefix = '/' + route.path.split('/')[1]
-const sessionId = computed(() => Number(route.params.sessionId))
+// sessionId 已是 19 位雪花 ID，超出 JS 安全整数范围，全程按字符串处理（不做 Number 转换）
+const sessionId = computed(() => String(route.params.sessionId || ''))
 // 标题按角色：用户/骑手显示店铺名，商家显示订单号；未取到时回退通用标题
 const title = ref('订单沟通群')
 const loadTitle = async () => {
@@ -87,6 +88,15 @@ const isMine = (m) =>
   (m.senderRole || 'USER') === role && Number(m.senderId) === myId.value
 const roleTag = (r) => (r === 'RIDER' ? '骑手' : r === 'SHOP' ? '商家' : '用户')
 const fmt = (t) => (t ? String(t).slice(5, 16).replace('T', ' ') : '')
+
+// 雪花 ID 是 19 位数字串，Number() 会丢精度。按「先比长度、再比字典序」比较，
+// 等价于无前导零的十进制数值比较，可安全兼容历史自增 ID（短）与雪花 ID（19 位）。
+const cmpId = (a, b) => {
+  const x = String(a ?? '')
+  const y = String(b ?? '')
+  if (x.length !== y.length) return x.length - y.length
+  return x < y ? -1 : x > y ? 1 : 0
+}
 
 const connTip = computed(() => {
   if (mockMode.value) return '演示模式（聊天服务未连接），消息仅本地展示'
@@ -138,10 +148,10 @@ const markRead = async () => {
 }
 
 const onIncoming = (m) => {
-  if (Number(m.sessionId) !== sessionId.value) return
-  if (messages.value.some((x) => x.id === m.id)) return
+  if (String(m.sessionId) !== sessionId.value) return
+  if (messages.value.some((x) => String(x.id) === String(m.id))) return
   messages.value.push(m)
-  messages.value.sort((a, b) => Number(a.id) - Number(b.id))
+  messages.value.sort((a, b) => cmpId(a.id, b.id))
   scrollBottom()
   markRead()
 }
@@ -192,9 +202,9 @@ const startPolling = () => {
       const data = await chatMessages(sessionId.value, chatParams(identity.value, { limit: 30 }))
       const list = Array.isArray(data) ? data : []
       list.forEach((m) => {
-        if (!messages.value.some((x) => x.id === m.id)) messages.value.push(m)
+        if (!messages.value.some((x) => String(x.id) === String(m.id))) messages.value.push(m)
       })
-      messages.value.sort((a, b) => Number(a.id) - Number(b.id))
+      messages.value.sort((a, b) => cmpId(a.id, b.id))
     } catch (e) {
       /* silent */
     }

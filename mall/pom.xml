@@ -32,7 +32,7 @@
         <spring-cloud-alibaba.version>2023.0.1.2</spring-cloud-alibaba.version>
         <mybatis-plus.version>3.5.5</mybatis-plus.version>
         <jjwt.version>0.12.5</jjwt.version>
-        <shardingsphere.version>5.4.1</shardingsphere.version>
+        <shardingsphere.version>5.5.2</shardingsphere.version>
         <!-- Java 21 移除了内置 JAXB，ShardingSphere 5.4.1 的 standalone 仓库初始化依赖 JAXB，需显式引入 -->
         <jaxb.api.version>2.3.1</jaxb.api.version>
         <jaxb.impl.version>2.3.0</jaxb.impl.version>
@@ -98,10 +98,15 @@
                 <artifactId>mall-dispatch</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <!-- 分库分表 -->
+            <!-- 分库分表
+                 ⚠️ 必须用 shardingsphere-jdbc（5.5+ 聚合包），不能用 5.4.x 的 shardingsphere-jdbc-core：
+                 5.4.x 锁 snakeyaml 1.33（内部 new Representer()），而 Spring Boot 3.2.5 用 snakeyaml 2.2
+                 （Boot 需要 2.x 新增的 inspector.TagInspector），两边 API 不兼容 →
+                 分片启动 NoSuchMethodError，且 Boot 的 application.yml 解析 NoClassDefFoundError。
+                 5.5.2 的 snakeyaml 版本正是 2.2，与 Boot 完全对齐。 -->
             <dependency>
                 <groupId>org.apache.shardingsphere</groupId>
-                <artifactId>shardingsphere-jdbc-core</artifactId>
+                <artifactId>shardingsphere-jdbc</artifactId>
                 <version>${shardingsphere.version}</version>
             </dependency>
             <!-- Java 21 无内置 JAXB，ShardingSphere standalone 仓库初始化必需 -->

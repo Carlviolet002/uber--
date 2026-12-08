@@ -11,13 +11,17 @@
 --   t_chat_message   → session_id % 2 → t_chat_message_0 / t_chat_message_1
 --   广播表 t_chat_session / t_chat_session_member 两实例各一份（沿用原表结构，见 002）
 --
--- ⚠️ 分片表去掉全局 UNIQUE(order_no/uniq_token)：分片后唯一性靠基因法路由到固定片 + 单片内唯一索引保证。
+-- ⚠️ 唯一性：基因法保证同一 user 的订单（含同一 uniq_token）路由到同一片，
+--    因此【单片内 UNIQUE = 全局唯一】。order_no / uniq_token 必须建 UNIQUE KEY，
+--    否则 persistOrder 的 DuplicateKeyException 幂等兜底永远不触发。
+-- ⚠️ 主键：一律去掉 AUTO_INCREMENT，改由应用侧雪花 ID（MyBatis-Plus ASSIGN_ID）生成。
+--    分片表各自自增会在多张物理表间产生相同 id，updateById / selectById 全路由时串改数据。
 -- ⚠️ 幂等：全部 CREATE TABLE IF NOT EXISTS，可重复执行。
 -- ============================================================
 
--- ---------- 1. t_order 分片表（完整字段，去掉全局 UNIQUE） ----------
+-- ---------- 1. t_order 分片表（雪花主键 + 单片唯一约束） ----------
 CREATE TABLE IF NOT EXISTS t_order_0 (
-  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  id BIGINT NOT NULL PRIMARY KEY COMMENT '雪花ID（应用侧 ASSIGN_ID 生成，非自增）',
   order_no VARCHAR(32) NOT NULL,
   uniq_token VARCHAR(64),
   user_id BIGINT NOT NULL,
@@ -41,8 +45,8 @@ CREATE TABLE IF NOT EXISTS t_order_0 (
   reviewed TINYINT DEFAULT 0,
   activity_item_id BIGINT COMMENT '神抢手活动项ID',
   flash_price DECIMAL(10,2) COMMENT '秒杀快照价',
-  KEY idx_order_no (order_no),
-  KEY idx_uniq_token (uniq_token),
+  UNIQUE KEY uk_order_no (order_no),
+  UNIQUE KEY uk_uniq_token (uniq_token),
   KEY idx_order_user (user_id),
   KEY idx_order_shop (shop_id),
   KEY idx_order_rider (rider_id),
@@ -55,7 +59,7 @@ CREATE TABLE IF NOT EXISTS t_order_1 LIKE t_order_0;
 
 -- ---------- 2. t_order_detail 分片表（冗余 user_id 作分片键，绑定表） ----------
 CREATE TABLE IF NOT EXISTS t_order_detail_0 (
-  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  id BIGINT NOT NULL PRIMARY KEY COMMENT '雪花ID（应用侧生成，非自增）',
   order_id BIGINT NOT NULL,
   user_id BIGINT NOT NULL COMMENT '冗余分片键，与 t_order 同片（绑定表）',
   dish_id BIGINT NOT NULL,
@@ -71,7 +75,7 @@ CREATE TABLE IF NOT EXISTS t_order_detail_1 LIKE t_order_detail_0;
 
 -- ---------- 3. t_flash_grab_log 分片表 ----------
 CREATE TABLE IF NOT EXISTS t_flash_grab_log_0 (
-  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  id BIGINT NOT NULL PRIMARY KEY COMMENT '雪花ID（应用侧生成，非自增）',
   user_id BIGINT NOT NULL,
   idempotent_key VARCHAR(64) NOT NULL,
   item_id BIGINT NOT NULL,
@@ -87,7 +91,7 @@ CREATE TABLE IF NOT EXISTS t_flash_grab_log_1 LIKE t_flash_grab_log_0;
 
 -- ---------- 4. t_chat_message 分片表（含 sender_role） ----------
 CREATE TABLE IF NOT EXISTS t_chat_message_0 (
-  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  id BIGINT NOT NULL PRIMARY KEY COMMENT '雪花ID（应用侧生成，非自增）',
   session_id BIGINT NOT NULL COMMENT '会话ID（分片键）',
   sender_id BIGINT NOT NULL COMMENT '发送方身份ID',
   sender_role VARCHAR(8) NOT NULL DEFAULT 'USER' COMMENT '发送方角色 USER|SHOP|RIDER',

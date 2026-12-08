@@ -1,6 +1,8 @@
 package com.carl.mall.order.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -16,15 +18,36 @@ import java.time.LocalDateTime;
 @TableName("t_order")
 public class Order {
 
-    @TableId(value = "id", type = IdType.AUTO)
+    /**
+     * 主键：雪花 ID（ASSIGN_ID，19 位）。
+     * 分片场景下自增 ID 会在多张物理表间重复，导致 updateById / selectById 全路由时串改数据，
+     * 故统一改用 MyBatis-Plus 内置雪花（全局唯一，无需额外依赖）。
+     * 注意：19 位超出 JS Number 安全整数范围，对外 VO 需用 ToStringSerializer 输出字符串。
+     */
+    @TableId(value = "id", type = IdType.ASSIGN_ID)
     private Long id;
 
-    /** 订单号（18 位：yyyyMMddHHmmss + 4 位随机） */
+    /**
+     * 订单号（21 位：yyyyMMddHHmmss + 6 位随机 + 1 位基因；分片模式下末位 = user_id % 2）。
+     *
+     * <p>🔴 updateStrategy = NEVER：order_no 是分片键之一，updateById 会把所有字段都写进 SET，
+     * ShardingSphere 检测到"更新分片键"会直接抛
+     * {@code Can not update sharding value for table 't_order'}。
+     * 订单号本身也不该被修改，故在 UPDATE 中永久排除（INSERT 不受影响）。
+     */
+    @TableField(updateStrategy = FieldStrategy.NEVER)
     private String orderNo;
 
     /** 幂等令牌（客户端传入的 idempotentKey），唯一约束兜底防止重复下单 */
     private String uniqToken;
 
+    /**
+     * 下单用户 ID —— 分片键。
+     *
+     * <p>🔴 updateStrategy = NEVER：理由同 orderNo，updateById 带上分片键会直接报错。
+     * 用户的订单归属不会变更，排除出 UPDATE 是安全的。
+     */
+    @TableField(updateStrategy = FieldStrategy.NEVER)
     private Long userId;
 
     private Long shopId;
