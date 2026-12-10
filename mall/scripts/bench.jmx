@@ -2,10 +2,13 @@
 <jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
   <hashTree>
     <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="mall 外卖微服务压测计划" enabled="true">
-      <stringProp name="TestPlan.comments">[重要] 不要用 JMeter GUI 打开后点保存, 会把修复后的断言脚本覆盖回旧的 SamplerContext 版本! 请只用 run-bench.cmd 命令行跑。
+      <stringProp name="TestPlan.comments">[重要] 不要用 JMeter GUI 打开后点保存, 会把修复后的断言脚本覆盖回旧的 SamplerContext 版本! 请只用命令行 -n 跑。
+真实抗压压测版(2026-12-09): 单用户 user1; 秒杀用 item12(活动5进行中/per_limit=1000万/Redis库存999万)。
 用法: jmeter -n -t bench.jmx -Jthreads=50 -Jramp=10 -Jduration=30 -l result.jtl -e -o report/
-线程组顺序执行; setUp 先登录取 token; 再跑 A读基准 / B下单 / C秒杀
-测秒杀前把 activityItemId 改成实际商品ID, 并把 perLimit 调大或用多用户</stringProp>
+秒杀断言双模式: 默认宽松(只判 code=200+accepted,测真实吞吐,不轮询); 加 -Jstrict=1 开启严格(轮询 result 确认落单,用于正确性验证,会污染RT/TPS)。
+可覆盖: -JitemId=12(秒杀项ID) -Jstrict=0|1。线程组顺序执行; setUp 登录取 token; A读基准 / B下单 / C秒杀。
+下单幂等key已加时间戳前缀 bench_${__time(yyyyMMddHHmmss)}_thread_counter，避免跨轮压测命中旧key。
+注意: 秒杀用户级限流 rateLimitUser=5/s 会挡掉单用户并发,压真实吞吐需调大该配置或用多用户池。</stringProp>
       <boolProp name="TestPlan.functional_mode">false</boolProp>
       <boolProp name="TestPlan.serialize_threadgroups">true</boolProp>
       <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="用户定义的变量" enabled="true">
@@ -36,7 +39,7 @@
         </collectionProp>
       </HeaderManager>
       <hashTree/>
-      <SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="00_登录取token" enabled="true">
+      <SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="00_登录取token">
         <intProp name="ThreadGroup.num_threads">1</intProp>
         <intProp name="ThreadGroup.ramp_time">1</intProp>
         <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
@@ -90,7 +93,7 @@ if (t == null || t == &apos;NOT_FOUND&apos; || t.isEmpty()) {
           <hashTree/>
         </hashTree>
       </hashTree>
-      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="01_读基准 shop_list" enabled="true">
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="01_读基准 shop_list">
         <stringProp name="ThreadGroup.num_threads">${__P(threads,30)}</stringProp>
         <stringProp name="ThreadGroup.ramp_time">${__P(ramp,10)}</stringProp>
         <stringProp name="ThreadGroup.duration">${__P(duration,30)}</stringProp>
@@ -190,7 +193,7 @@ if (!resp.contains(&apos;&quot;code&quot;:0&apos;) &amp;&amp; !resp.contains(&ap
             <collectionProp name="Arguments.arguments">
               <elementProp name="" elementType="HTTPArgument">
                 <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{&quot;shopId&quot;:1,&quot;addressId&quot;:1,&quot;items&quot;:[{&quot;dishId&quot;:1,&quot;num&quot;:1}],&quot;idempotentKey&quot;:&quot;bench_order_${__threadNum}_${__counter(,)}&quot;}</stringProp>
+                <stringProp name="Argument.value">{&quot;shopId&quot;:1,&quot;addressId&quot;:1,&quot;items&quot;:[{&quot;dishId&quot;:1,&quot;num&quot;:1}],&quot;idempotentKey&quot;:&quot;bench_${__time(yyyyMMddHHmmss)}_${__threadNum}_${__counter(,)}&quot;}</stringProp>
                 <stringProp name="Argument.metadata">=</stringProp>
               </elementProp>
             </collectionProp>
@@ -211,7 +214,7 @@ if (!resp.contains(&apos;&quot;code&quot;:0&apos;) &amp;&amp; !resp.contains(&ap
           <hashTree/>
         </hashTree>
       </hashTree>
-      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="03_秒杀 flash_grab">
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="03_秒杀 flash_grab" enabled="true">
         <stringProp name="ThreadGroup.num_threads">${__P(threads,30)}</stringProp>
         <stringProp name="ThreadGroup.ramp_time">${__P(ramp,10)}</stringProp>
         <stringProp name="ThreadGroup.duration">${__P(duration,30)}</stringProp>
@@ -224,7 +227,7 @@ if (!resp.contains(&apos;&quot;code&quot;:0&apos;) &amp;&amp; !resp.contains(&ap
         </elementProp>
       </ThreadGroup>
       <hashTree>
-        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权头" enabled="true">
+        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权头">
           <collectionProp name="HeaderManager.headers">
             <elementProp name="" elementType="Header">
               <stringProp name="Header.name">Authorization</stringProp>
@@ -246,7 +249,7 @@ if (!resp.contains(&apos;&quot;code&quot;:0&apos;) &amp;&amp; !resp.contains(&ap
             <collectionProp name="Arguments.arguments">
               <elementProp name="" elementType="HTTPArgument">
                 <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{&quot;activityItemId&quot;:11,&quot;num&quot;:1,&quot;idempotentKey&quot;:&quot;${flashKey}&quot;}</stringProp>
+                <stringProp name="Argument.value">{&quot;activityItemId&quot;:${__P(itemId,12)},&quot;num&quot;:1,&quot;idempotentKey&quot;:&quot;${flashKey}&quot;}</stringProp>
                 <stringProp name="Argument.metadata">=</stringProp>
               </elementProp>
             </collectionProp>
@@ -261,7 +264,7 @@ if (!resp.contains(&apos;&quot;code&quot;:0&apos;) &amp;&amp; !resp.contains(&ap
             <stringProp name="scriptLanguage">groovy</stringProp>
           </JSR223PreProcessor>
           <hashTree/>
-          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="严格断言:抢单受理+下单成功">
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="秒杀断言(宽松默认/严格-Jstrict=1)">
             <stringProp name="script">import groovy.json.JsonSlurper
 import java.net.HttpURLConnection
 
@@ -283,12 +286,16 @@ if (data == null || !data.accepted) {
     fail(&apos;NOT_ACCEPTED msg=&apos; + data?.message); return
 }
 
-// 第二层：轮询 result 接口，确认异步落单成功（status=success 且 orderNo 非空）
+// 双模式开关：-Jstrict=1 才轮询落单（正确性验证，会污染 RT/TPS）；默认宽松直接通过，测真实吞吐
+def strictMode = props.get(&apos;strict&apos;) == &apos;1&apos;
+if (!strictMode) { return }
+
+// 严格模式第二层：轮询 result 接口，确认异步落单成功（status=success 且 orderNo 非空）
 def key = vars.get(&apos;flashKey&apos;)
 def base = &apos;http://localhost:8080&apos;
 def ok = false
 def lastStatus = &apos;none&apos;
-for (int i = 0; i &lt; 6; i++) {
+for (int i = 0; i &lt; 20; i++) {
     try {
         def url = new URL(base + &apos;/api/flash/grab/result?idempotentKey=&apos; + java.net.URLEncoder.encode(key, &apos;UTF-8&apos;))
         def conn = (HttpURLConnection) url.openConnection()
@@ -319,7 +326,7 @@ if (!ok) { fail(&apos;NOT_SETTLED status=&apos; + lastStatus + &apos; key=&apos;
           <hashTree/>
         </hashTree>
       </hashTree>
-      <ResultCollector guiclass="SummaryReport" testclass="ResultCollector" testname="汇总报告" enabled="true">
+      <ResultCollector guiclass="SummaryReport" testclass="ResultCollector" testname="汇总报告">
         <boolProp name="ResultCollector.error_logging">false</boolProp>
         <objProp>
           <name>saveConfig</name>
@@ -356,7 +363,7 @@ if (!ok) { fail(&apos;NOT_SETTLED status=&apos; + lastStatus + &apos; key=&apos;
         <stringProp name="filename"></stringProp>
       </ResultCollector>
       <hashTree/>
-      <ResultCollector guiclass="StatVisualizer" testclass="ResultCollector" testname="聚合报告" enabled="true">
+      <ResultCollector guiclass="StatVisualizer" testclass="ResultCollector" testname="聚合报告">
         <boolProp name="ResultCollector.error_logging">false</boolProp>
         <objProp>
           <name>saveConfig</name>

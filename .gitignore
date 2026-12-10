@@ -32,3 +32,6 @@ temp.cmd
 # ===== IDE/OS =====
 .idea/
 .DS_Store
+
+# ===== 压测脚本与报告产物（本地运行用，不入库）=====
+mall/scripts/

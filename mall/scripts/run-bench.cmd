@@ -3,7 +3,7 @@ chcp 936 >nul
 setlocal enabledelayedexpansion
 
 REM ==================== 配置区 ====================
-set "JMETER_BIN=F:\WinData\TestTool\apache-jmeter-5.6.3\bin"
+set "JMETER_BIN=F:\WinData\TestTool\apache-jmeter-5.6.3\bin\"
 set "JMX=%~dp0bench.jmx"
 set "OUT=%~dp0bench-reports"
 
@@ -22,22 +22,26 @@ if /i "%~1"=="--ramp" goto RAMP
 set "THREADS=%~1"
 set "RAMP=%~2"
 set "DURATION=%~3"
+set "STRICT=%~4"
+set "ITEMID=%~5"
 if "%THREADS%"=="" set "THREADS=50"
 if "%RAMP%"=="" set "RAMP=10"
 if "%DURATION%"=="" set "DURATION=30"
+if "%STRICT%"=="" set "STRICT=0"
+if "%ITEMID%"=="" set "ITEMID=12"
 
 set "RUN_DIR=%OUT%\r%STAMP%"
 if not exist "%RUN_DIR%" mkdir "%RUN_DIR%"
 
 echo ============================================================
 echo  mall 压测 [单次模式]
-echo  并发=%THREADS%  Ramp-up=%RAMP%s  时长=%DURATION%s
+echo  并发=%THREADS%  Ramp-up=%RAMP%s  时长=%DURATION%s  秒杀项=%ITEMID%  严格模式=%STRICT%
 echo  目标=http://localhost:8080  （确认 WSL 服务已启动）
 echo  脚本=%JMX%
 echo ============================================================
 echo.
 
-call "%JMETER_BIN%\jmeter.bat" -n -t "%JMX%" -Jthreads=%THREADS% -Jramp=%RAMP% -Jduration=%DURATION% -l "%RUN_DIR%\result.jtl" -e -o "%RUN_DIR%\report"
+call "%JMETER_BIN%\jmeter.bat" -n -t "%JMX%" -Jthreads=%THREADS% -Jramp=%RAMP% -Jduration=%DURATION% -Jstrict=%STRICT% -JitemId=%ITEMID% -l "%RUN_DIR%\result.jtl" -e -o "%RUN_DIR%\report"
 
 echo.
 echo 压测结束。报告: %RUN_DIR%\report\index.html
@@ -63,7 +67,7 @@ for %%T in (10 50 100 200 500) do (
   if not exist "!RUN_DIR!" mkdir "!RUN_DIR!"
   echo.
   echo ===== 并发 %%T 开始 =====
-  call "%JMETER_BIN%\jmeter.bat" -n -t "%JMX%" -Jthreads=%%T -Jramp=%RRAMP% -Jduration=%RDUR% -l "!RUN_DIR!\result.jtl" -e -o "!RUN_DIR!\report"
+  call "%JMETER_BIN%\jmeter.bat" -n -t "%JMX%" -Jthreads=%%T -Jramp=%RRAMP% -Jduration=%RDUR% -Jstrict=%STRICT% -JitemId=%ITEMID% -l "!RUN_DIR!\result.jtl" -e -o "!RUN_DIR!\report"
   echo ===== 并发 %%T 结束: !RUN_DIR!\report\index.html =====
 )
 echo.
@@ -75,15 +79,18 @@ REM ==================== 帮助 ====================
 :HELP
 echo.
 echo 用法:
-echo   run-bench.cmd                  默认 50 并发 / Ramp 10s / 时长 30s
+echo   run-bench.cmd                  默认 50并发 / Ramp 10s / 时长 30s / 宽松 / item12
 echo   run-bench.cmd 100 10 60        自定义 并发 / Ramp-up / 时长
+echo   run-bench.cmd 100 10 60 1      第4参数=1 开启严格模式(轮询确认落单,会污染RT)
+echo   run-bench.cmd 100 10 60 0 11   第5参数=秒杀项ID,默认12(item12无限购)
 echo   run-bench.cmd --ramp           梯度加压 10/50/100/200/500，每档 30s
 echo   run-bench.cmd --ramp 10 60     梯度加压，每档 Ramp 10s / 时长 60s
 echo.
 echo 前提:
 echo   1. WSL 服务已启动，localhost:8080 可访问（curl http://localhost:8080/actuator/health）
-echo   2. 秒杀场景请先改 bench.jmx 里的 activityItemId，并调大 perLimit 或用多用户
-echo   3. 建议只跑 A 读基准摸底；跑 B/C 前确认数据可重置
+echo   2. 秒杀默认 item12(活动5进行中/per_limit=1000万/库存999万),单用户可连抢
+echo   3. 先宽松(STRICT=0)测真实吞吐,再严格(STRICT=1)验证落单正确性,两套数据分开
+echo   4. 跑 B/C 前确认 real 库数据可重置(order/秒杀会真实落单)
 echo.
 
 :END
