@@ -109,9 +109,15 @@ public class FlashOrderProcessor {
                 .eq(FlashGrabLog::getUserId, userId)
                 .eq(FlashGrabLog::getIdempotentKey, key));
         if (log != null) {
-            log.setStatus(status);
-            log.setOrderNo(orderNo);
-            grabLogMapper.updateById(log);
+            // 🔴 分片表 UPDATE 必须用分片键 user_id 定位，保证 ShardingSphere 路由到正确分片。
+            //    改前用 updateById(log)（仅按雪花 id 条件）在分片环境下更新落空：
+            //    DB 里订单成功落库但 grab_log 永远 status=0(pending)，result 接口查不到成功状态。
+            FlashGrabLog update = new FlashGrabLog();
+            update.setStatus(status);
+            update.setOrderNo(orderNo);
+            grabLogMapper.update(update, new LambdaUpdateWrapper<FlashGrabLog>()
+                    .eq(FlashGrabLog::getUserId, userId)
+                    .eq(FlashGrabLog::getIdempotentKey, key));
         }
     }
 }

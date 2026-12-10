@@ -16,6 +16,7 @@ import com.carl.mall.common.result.ResultCode;
 import com.carl.mall.order.dto.AssignDTO;
 import com.carl.mall.order.dto.CancelDTO;
 import com.carl.mall.order.dto.CreateOrderDTO;
+import com.carl.mall.order.event.OrderCreatedEvent;
 import com.carl.mall.order.entity.Order;
 import com.carl.mall.order.entity.OrderDetail;
 import com.carl.mall.order.entity.OrderStatusLog;
@@ -36,6 +37,7 @@ import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Service;
@@ -127,6 +129,9 @@ public class OrderService {
     /** OP-3 Outbox：订单创建/超时事件与订单同事务落库，由投递器异步发送 */
     private final OutboxService outboxService;
 
+    /** 事务事件发布器：主事务提交后触发 OrderCreatedAfterCommitListener 执行辅助动作 */
+    private final ApplicationEventPublisher applicationEventPublisher;
+
     /** 群聊客户端：骑手接单后自动入群（失败不影响派单主链路） */
     @Autowired
     private ChatClient chatClient;
@@ -141,7 +146,8 @@ public class OrderService {
                         ObjectMapper objectMapper,
                         ResilienceTemplate resilienceTemplate,
                         ServiceEndpointResolver resolver,
-                        OutboxService outboxService) {
+                        OutboxService outboxService,
+                        ApplicationEventPublisher applicationEventPublisher) {
         this.orderMapper = orderMapper;
         this.orderDetailMapper = orderDetailMapper;
         this.orderStatusLogMapper = orderStatusLogMapper;
@@ -153,6 +159,7 @@ public class OrderService {
         this.resilienceTemplate = resilienceTemplate;
         this.resolver = resolver;
         this.outboxService = outboxService;
+        this.applicationEventPublisher = applicationEventPublisher;
     }
 
     /** OP-1：user 服务客户端基址（Nacos 优先，失败回退 userUrl）。 */
@@ -370,50 +377,43 @@ public class OrderService {
         orderDetailMapper.insertBatch(details);
         cacheService.set(idempotentKey, order.getOrderNo(), IDEMPOTENT_TTL_SECONDS);
 
-        // ⚠️ 以下两项是「辅助 / 最终一致」动作，走独立事务（REQUIRES_NEW），不参与订单事务：
-        // t_order_status_log 与 t_outbox 只建在 ds0（3306），当订单落到 ds1（3307，奇数用户）时
-        // 本就是跨物理库写入，同事务既无法保证原子，又会让辅助写失败拖垮订单成立。
+        // ⚠️ 辅助 / 最终一致动作（状态日志 + outbox 事件）改由 AFTER_COMMIT 监听器执行：
+        //    原实现在主事务内 self 调用 REQUIRES_NEW 方法，主事务占连接的同时嵌套借新连接，
+        //    高并发下 HikariCP 连接池耗尽导致下单卡死 30s（详见本地诊断文档）。
+        //    发布事务事件后，监听器在订单主事务提交、连接归还后才执行，彻底消除嵌套借连接。
+        //    publishEvent 本身失败仅 warn（事件丢失时订单仍成立，可由对账/补偿兜底）。
         try {
-            self.writeStatusLogNewTx(order.getId(), null, OrderStatus.PENDING_PAY, "USER", userId);
+            Object orderTask = buildOrderTask(order, dto, shopLng, shopLat, addressLng, addressLat);
+            applicationEventPublisher.publishEvent(OrderCreatedEvent.of(
+                    order, null, OrderStatus.PENDING_PAY, "USER",
+                    isPickup(dto), orderTask, mqTimeoutEnabled, payTimeoutMinutes));
         } catch (Exception e) {
-            log.warn("[persistOrder] 状态日志写入失败（不影响订单成立）orderNo={} err={}",
-                    order.getOrderNo(), e.toString());
-        }
-        try {
-            registerOrderEvents(order, dto, shopLng, shopLat, addressLng, addressLat);
-        } catch (Exception e) {
-            log.warn("[persistOrder] outbox 事件登记失败（不影响订单成立）orderNo={} err={}",
+            log.warn("[persistOrder] 事务事件发布失败（不影响订单成立）orderNo={} err={}",
                     order.getOrderNo(), e.toString());
         }
         return order;
     }
 
     /**
-     * 登记订单领域事件（独立事务）。
-     *
-     * <p>OP-3 Outbox 模式：事件与订单分属不同事务，但保证「订单已落库后事件一定被登记」
-     * （登记失败仅 warn，可通过补偿/重放修复）；由 OutboxService 定时投递，至少一次送达。
+     * 构建 order.created 事件载荷（纯内存对象，无 DB/远程调用）。
+     * 自提单返回 null（不进入派单池）。
      */
-    private void registerOrderEvents(Order order, CreateOrderDTO dto, double shopLng, double shopLat,
-                                     double addressLng, double addressLat) {
-        // 自提单不登记 order.created —— 从源头保证它不会进入派单池被指派给骑手
-        if (!isPickup(dto)) {
-            OrderTask task = new OrderTask();
-            task.setOrderId(order.getId());
-            task.setOrderNo(order.getOrderNo());
-            task.setShopId(dto.getShopId());
-            task.setShopLng(shopLng);
-            task.setShopLat(shopLat);
-            task.setAddressLng(addressLng);
-            task.setAddressLat(addressLat);
-            task.setExpectedMinutes(DEFAULT_PROMISE_MINUTES);
-            task.setCreatedAt(System.currentTimeMillis());
-            self.enqueueOutboxNewTx("order.created", task, 0L);
+    private Object buildOrderTask(Order order, CreateOrderDTO dto, double shopLng, double shopLat,
+                                  double addressLng, double addressLat) {
+        if (isPickup(dto)) {
+            return null;
         }
-        // D6-B 延迟关单：mqTimeout 开启时登记延迟投递事件，由投递器经 x.order.delay 延迟投递
-        if (mqTimeoutEnabled) {
-            self.enqueueOutboxNewTx("order.timeout", order.getOrderNo(), payTimeoutMinutes);
-        }
+        OrderTask task = new OrderTask();
+        task.setOrderId(order.getId());
+        task.setOrderNo(order.getOrderNo());
+        task.setShopId(dto.getShopId());
+        task.setShopLng(shopLng);
+        task.setShopLat(shopLat);
+        task.setAddressLng(addressLng);
+        task.setAddressLat(addressLat);
+        task.setExpectedMinutes(DEFAULT_PROMISE_MINUTES);
+        task.setCreatedAt(System.currentTimeMillis());
+        return task;
     }
 
     /**

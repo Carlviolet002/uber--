@@ -9,6 +9,8 @@ import com.carl.mall.common.resilience.ResilienceTemplate;
 import com.carl.mall.order.dto.CreateOrderDTO;
 import com.carl.mall.order.entity.Order;
 import com.carl.mall.order.entity.OrderDetail;
+import com.carl.mall.order.event.OrderCreatedAfterCommitListener;
+import com.carl.mall.order.event.OrderCreatedEvent;
 import com.carl.mall.order.mapper.OrderDetailMapper;
 import com.carl.mall.order.mapper.OrderMapper;
 import com.carl.mall.order.mapper.OrderStatusLogMapper;
@@ -17,6 +19,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -48,6 +51,7 @@ class OrderServiceIdempotencyTest {
     private CacheService cacheService;
     private OutboxService outboxService;
     private OrderService service;
+    private OrderCreatedAfterCommitListener afterCommitListener;
 
     @BeforeEach
     void setUp() {
@@ -56,6 +60,17 @@ class OrderServiceIdempotencyTest {
         orderStatusLogMapper = mock(OrderStatusLogMapper.class);
         cacheService = mock(CacheService.class);
         outboxService = mock(OutboxService.class);
+
+        // 事务事件发布器：单测无 Spring 上下文，用 doAnswer 在 publishEvent 时同步调用监听器，
+        // 模拟 AFTER_COMMIT 行为，使「状态日志/outbox 登记」断言保持有效。
+        ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+        doAnswer(inv -> {
+            Object evt = inv.getArgument(0);
+            if (evt instanceof OrderCreatedEvent) {
+                afterCommitListener.onOrderCreated((OrderCreatedEvent) evt);
+            }
+            return null;
+        }).when(eventPublisher).publishEvent(any(Object.class));
 
         service = new OrderService(
                 orderMapper,
@@ -68,12 +83,15 @@ class OrderServiceIdempotencyTest {
                 new ObjectMapper(),
                 mock(ResilienceTemplate.class),
                 mock(ServiceEndpointResolver.class),
-                outboxService);
+                outboxService,
+                eventPublisher);
         ReflectionTestUtils.setField(service, "deliveryFee", new BigDecimal("5.00"));
         ReflectionTestUtils.setField(service, "payTimeoutMinutes", 15);
         ReflectionTestUtils.setField(service, "mqTimeoutEnabled", false);
         // 自注入代理：单测中直接指回自身，让 REQUIRES_NEW 方法的真实方法体被执行
         ReflectionTestUtils.setField(service, "self", service);
+        // 监听器依赖的 service 要在 service 构造后注入（上面先 new 监听器时 service 尚未赋值）
+        afterCommitListener = new OrderCreatedAfterCommitListener(service);
     }
 
     @Test

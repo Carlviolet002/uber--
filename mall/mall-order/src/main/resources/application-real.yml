@@ -7,6 +7,11 @@ spring:
     username: ${MALL_MYSQL_USER:mall}
     password: ${MALL_MYSQL_PASS:mall@123}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    # 连接池扩容：100 并发下主事务 + 异步辅助写 + Outbox 定时投递并发抢连接，
+    # 默认 10 不够；扩容到 50 并把等待超时从 30s 降到 8s，避免雪崩式排队。
+    hikari:
+      maximum-pool-size: ${MALL_DB_POOL_SIZE:50}
+      connection-timeout: ${MALL_DB_CONN_TIMEOUT:8000}
   sql:
     init:
       mode: never
@@ -45,6 +50,11 @@ mall:
     confirm-timeout-hours: ${MALL_ORDER_CONFIRM_TIMEOUT_HOURS:2}
     # D6-B：true 走 RabbitMQ 延迟队列关单；删除此行或改 false 即回退 30s 扫描器
     mq-timeout: ${MALL_ORDER_MQ_TIMEOUT:true}
+  # 神抢手限流：压测时临时调大（启动参数 --mall.flash.rate-limit-user=xxx 或环境变量 MALL_FLASH_RATE_LIMIT_USER）
+  # 单用户压测必须调大 rate-limit-user（默认5/s），否则 100 并发下 99% 请求被 429 限流
+  flash:
+    rate-limit-user: ${MALL_FLASH_RATE_LIMIT_USER:5}
+    rate-limit-global: ${MALL_FLASH_RATE_LIMIT_GLOBAL:200}
   event:
     exchange: ${MALL_EVENT_EXCHANGE:x.order}
     delayed-exchange: ${MALL_EVENT_DELAYED_EXCHANGE:x.order.delay}
