@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mall 项目架构与信息流转图集</title>
+<style>
+  :root { --ink:#1f2933; --muted:#5f6b76; --line:#d8dee4; --bg:#ffffff; --panel:#f7f9fb; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:32px 20px 64px; background:var(--bg); color:var(--ink);
+         font-family:"Microsoft YaHei","PingFang SC",-apple-system,"Segoe UI",sans-serif;
+         font-size:14px; line-height:1.7; }
+  .wrap { max-width:920px; margin:0 auto; }
+  header { border-bottom:2px solid var(--ink); padding-bottom:18px; margin-bottom:28px; }
+  h1 { font-size:26px; font-weight:600; margin:0 0 8px; }
+  .meta { color:var(--muted); font-size:13px; }
+  nav { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 24px; margin-bottom:36px; }
+  nav ol { margin:0; padding-left:20px; columns:2; column-gap:32px; }
+  nav a { color:#185FA5; text-decoration:none; }
+  nav a:hover { text-decoration:underline; }
+  section { margin-bottom:44px; page-break-inside:avoid; break-inside:avoid; }
+  h2 { font-size:19px; font-weight:600; margin:0 0 6px; padding-left:12px; border-left:4px solid #185FA5; }
+  .desc { color:var(--muted); font-size:13px; margin:0 0 16px; padding-left:16px; }
+  .figure { border:1px solid var(--line); border-radius:12px; padding:16px; background:#fff; }
+  figure { margin:0; }
+  svg { display:block; width:100%; height:auto; }
+  footer { border-top:1px solid var(--line); margin-top:40px; padding-top:16px; color:var(--muted); font-size:12px; }
+  footer ul { padding-left:20px; margin:8px 0 0; }
+  @media print { body{padding:0;} nav{display:none;} section{margin-bottom:24px;} .figure{border:1px solid #ccc;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>mall 项目架构与信息流转图集</h1>
+  <div class="meta">基于源码实测绘制 · 2026-11-05 · Spring Boot 3.2.5 / Java 21 / Spring Cloud 2023.0.2 · 7 个 Maven 模块</div>
+</header>
+
+<nav><ol>
+  <li><a href="#a1">总体架构分层</a></li>
+  <li><a href="#a2">JWT 鉴权与多端分流</a></li>
+  <li><a href="#a3">下单三段式与 Outbox</a></li>
+  <li><a href="#a4">订单状态机流转</a></li>
+  <li><a href="#a5">派单调度与三策略</a></li>
+  <li><a href="#a6">RabbitMQ 事件拓扑</a></li>
+</ol></nav>
+
+<section id="a1">
+  <h2>一、总体架构分层</h2>
+  <p class="desc">五端前端经网关接入五个微服务；mall-common 横切共享能力；real 模式依赖 MySQL / Redis / RabbitMQ / Nacos，mock 模式用 H2 与内存实现零中间件运行；mall-sim 是独立的非 Web 仿真器。</p>
+  <div class="figure"><figure>
+<svg viewBox="0 0 680 432" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>mall 微服务总体架构</title>
+<desc>五端前端经网关接入五个微服务，底层依赖 MySQL、Redis、RabbitMQ、Nacos，另有独立仿真器与共享库。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<rect x="40" y="40" width="600" height="62" rx="12" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="58" font-size="12" font-weight="500" fill="#0C447C">前端 mall-h5 · Vue3 / Vite · 47 页面</text>
+<text x="628" y="58" font-size="11" text-anchor="end" fill="#185FA5">vite proxy /api → :8080 · /ws → :8080</text>
+<rect x="52" y="68" width="108" height="24" rx="6" fill="#B5D4F4"/><text x="106" y="80" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">user 用户端</text>
+<rect x="168" y="68" width="108" height="24" rx="6" fill="#B5D4F4"/><text x="222" y="80" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">shop 商家端</text>
+<rect x="284" y="68" width="108" height="24" rx="6" fill="#B5D4F4"/><text x="338" y="80" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">rider 骑手端</text>
+<rect x="400" y="68" width="108" height="24" rx="6" fill="#B5D4F4"/><text x="454" y="80" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">admin 管理端</text>
+<rect x="516" y="68" width="108" height="24" rx="6" fill="#B5D4F4"/><text x="570" y="80" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">portal 门户</text>
+<line x1="340" y1="102" x2="340" y2="114" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="118" width="600" height="54" rx="12" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="137" font-size="12" font-weight="500" fill="#0C447C">网关 mall-gateway :8080 · JwtAuthFilter（order = -100）</text>
+<text x="52" y="156" font-size="11" fill="#185FA5">StripPrefix=1 · 5 条路由 · mock 直连 http://localhost:808X / real 走 lb://mall-xxx（Nacos）</text>
+<line x1="340" y1="172" x2="340" y2="184" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="188" width="600" height="92" rx="12" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="205" font-size="12" font-weight="500" fill="#0C447C">业务微服务层 · Spring Boot 3.2.5 / Java 21</text>
+<rect x="52" y="216" width="112" height="48" rx="8" fill="#B5D4F4"/><text x="108" y="234" font-size="11" font-weight="500" text-anchor="middle" fill="#042C53">mall-user</text><text x="108" y="252" font-size="11" text-anchor="middle" fill="#0C447C">8081 · 账号/地址</text>
+<rect x="170" y="216" width="112" height="48" rx="8" fill="#B5D4F4"/><text x="226" y="234" font-size="11" font-weight="500" text-anchor="middle" fill="#042C53">mall-shop</text><text x="226" y="252" font-size="11" text-anchor="middle" fill="#0C447C">8082 · 店铺/菜品</text>
+<rect x="288" y="216" width="112" height="48" rx="8" fill="#B5D4F4"/><text x="344" y="234" font-size="11" font-weight="500" text-anchor="middle" fill="#042C53">mall-order</text><text x="344" y="252" font-size="11" text-anchor="middle" fill="#0C447C">8083 · 订单/评价</text>
+<rect x="406" y="216" width="112" height="48" rx="8" fill="#B5D4F4"/><text x="462" y="234" font-size="11" font-weight="500" text-anchor="middle" fill="#042C53">mall-dispatch</text><text x="462" y="252" font-size="11" text-anchor="middle" fill="#0C447C">8084 · 派单/骑手</text>
+<rect x="524" y="216" width="112" height="48" rx="8" fill="#B5D4F4"/><text x="580" y="234" font-size="11" font-weight="500" text-anchor="middle" fill="#042C53">mall-common</text><text x="580" y="252" font-size="11" text-anchor="middle" fill="#0C447C">共享 · 非服务</text>
+<text x="52" y="275" font-size="11" fill="#185FA5">共享能力：JWT / 位掩码 / ResilienceTemplate / Nacos 端点解析 / CacheService / EventPublisher / GeoIndex</text>
+<line x1="340" y1="280" x2="340" y2="292" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="296" width="600" height="56" rx="12" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text x="52" y="314" font-size="12" font-weight="500" fill="#2C2C2A">基础设施（real 模式；mock 用 H2 + 内存实现，零中间件）</text>
+<rect x="52" y="324" width="140" height="22" rx="6" fill="#D3D1C7"/><text x="122" y="335" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#2C2C2A">MySQL mall_db · 16 表</text>
+<rect x="200" y="324" width="140" height="22" rx="6" fill="#D3D1C7"/><text x="270" y="335" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#2C2C2A">Redis 缓存/幂等/GEO</text>
+<rect x="348" y="324" width="140" height="22" rx="6" fill="#D3D1C7"/><text x="418" y="335" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#2C2C2A">RabbitMQ 3 交换机</text>
+<rect x="496" y="324" width="140" height="22" rx="6" fill="#D3D1C7"/><text x="566" y="335" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#2C2C2A">Nacos :8848 注册/配置</text>
+<rect x="40" y="372" width="600" height="40" rx="12" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text x="52" y="396" font-size="11" fill="#2C2C2A">mall-sim 独立仿真器（非 Web）→ sim-result.csv：A/B/C × 5/10/20 骑手 × λ 2.0/4.0 = 18 组指标</text>
+</svg>
+  </figure></div>
+</section>
+
+<section id="a2">
+  <h2>二、JWT 鉴权与多端分流</h2>
+  <p class="desc">门户签发 JWT → 前端携带 Bearer → 网关校验并注入 X-User-Id / X-User-Role / X-User-Roles → 下游与前端各做一次位掩码判定。401 由网关产生，403 来自下游或前端路由守卫。</p>
+  <div class="figure"><figure>
+<svg viewBox="0 0 680 424" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>JWT 鉴权与多端分流信息流</title>
+<desc>门户登录签发 JWT，前端携带 Bearer token，网关校验后注入 X-User 系列请求头，下游与前端分别按位掩码判定权限并分流。</desc>
+<rect x="40" y="40" width="600" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<circle cx="64" cy="64" r="12" fill="#185FA5"/><text x="64" y="64" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">1</text>
+<text x="88" y="60" font-size="13" font-weight="500" fill="#0C447C">门户 /portal 登录或注册</text>
+<text x="88" y="78" font-size="11" fill="#185FA5">POST /api/user/login、/api/user/register（网关白名单精确匹配，/ws/** 直接放行）</text>
+<text x="628" y="60" font-size="11" text-anchor="end" fill="#185FA5">入口</text>
+<line x1="340" y1="88" x2="340" y2="100" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="104" width="600" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<circle cx="64" cy="128" r="12" fill="#185FA5"/><text x="64" y="128" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">2</text>
+<text x="88" y="124" font-size="13" font-weight="500" fill="#0C447C">UserService.login 签发 JWT</text>
+<text x="88" y="142" font-size="11" fill="#185FA5">claims：subject=userId、roles=位掩码 long、role=primary 单值、exp=720min（HMAC）</text>
+<text x="628" y="124" font-size="11" text-anchor="end" fill="#185FA5">签发</text>
+<line x1="340" y1="152" x2="340" y2="164" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="168" width="600" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<circle cx="64" cy="192" r="12" fill="#185FA5"/><text x="64" y="192" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">3</text>
+<text x="88" y="188" font-size="13" font-weight="500" fill="#0C447C">前端保存并注入请求头</text>
+<text x="88" y="206" font-size="11" fill="#185FA5">浏览器本地 token → request.js 拦截器加 Authorization: Bearer &lt;token&gt;</text>
+<text x="628" y="188" font-size="11" text-anchor="end" fill="#185FA5">携带</text>
+<line x1="340" y1="216" x2="340" y2="228" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="232" width="600" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<circle cx="64" cy="256" r="12" fill="#185FA5"/><text x="64" y="256" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">4</text>
+<text x="88" y="252" font-size="13" font-weight="500" fill="#0C447C">网关 JwtAuthFilter 校验并 mutate 请求</text>
+<text x="88" y="270" font-size="11" fill="#185FA5">注入 X-User-Id / X-User-Role / X-User-Roles；校验失败返回 HTTP 401 + code=401</text>
+<text x="628" y="252" font-size="11" text-anchor="end" fill="#185FA5">校验</text>
+<line x1="340" y1="280" x2="340" y2="292" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="296" width="600" height="48" rx="10" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<circle cx="64" cy="320" r="12" fill="#5F5E5A"/><text x="64" y="320" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">5</text>
+<text x="88" y="316" font-size="13" font-weight="500" fill="#2C2C2A">双端判定与按角色分流</text>
+<text x="88" y="334" font-size="11" fill="#5F5E5A">下游 RoleBitmask.has(roles,ADMIN)→403；前端 beforeEach 位掩码→/403；homeByRoles 跳对应端</text>
+<text x="628" y="316" font-size="11" text-anchor="end" fill="#5F5E5A">分流</text>
+<rect x="40" y="360" width="600" height="44" rx="10" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text x="52" y="378" font-size="11" fill="#2C2C2A">位掩码：USER=1 / SHOP=2 / RIDER=4 / ADMIN=8；primary 优先级 ADMIN &gt; RIDER &gt; SHOP &gt; USER</text>
+<text x="52" y="394" font-size="11" fill="#5F5E5A">401 来自网关（HTTP 401）；403 来自下游 BizException(403)（HTTP 200 + body code=403）或前端路由守卫</text>
+</svg>
+  </figure></div>
+</section>
+
+<section id="a3">
+  <h2>三、下单三段式与 Outbox 事务消息</h2>
+  <p class="desc">远程调用全部在事务外，事务只包本地 DB 写；事件与订单同事务落 t_outbox，由投递器异步发 MQ，消除「提交后发消息但进程崩溃丢事件」的窗口。幂等由 Redis 键 + uniq_token 唯一约束双层兜底。</p>
+  <div class="figure"><figure>
+<svg viewBox="0 0 680 440" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>下单三段式与 Outbox 事务消息流</title>
+<desc>幂等前置、远程校验重算、独立事务落库、Outbox 异步投递四个阶段，标注事务边界与幂等兜底。</desc>
+<rect x="40" y="40" width="600" height="68" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<circle cx="64" cy="74" r="12" fill="#185FA5"/><text x="64" y="74" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">1</text>
+<text x="88" y="62" font-size="13" font-weight="500" fill="#0C447C">幂等前置</text>
+<text x="88" y="82" font-size="11" fill="#185FA5">查 Redis 键 idempotent:&lt;key&gt;；命中则查回首单直接返回 orderNo + total，跳过全部远程调用</text>
+<text x="88" y="98" font-size="11" fill="#185FA5">必须在远程校验之前，避免重复提交浪费跨服务调用</text>
+<text x="628" y="62" font-size="11" text-anchor="end" fill="#185FA5">事务外</text>
+<line x1="340" y1="108" x2="340" y2="120" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="124" width="600" height="68" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<circle cx="64" cy="158" r="12" fill="#185FA5"/><text x="64" y="158" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">2</text>
+<text x="88" y="146" font-size="13" font-weight="500" fill="#0C447C">远程校验 + 服务端重算金额</text>
+<text x="88" y="166" font-size="11" fill="#185FA5">fetchAddress→user（o:addr:* 600s）、fetchShop→shop（o:shop:* 300s）、fetchDishes→shop（o:dishes:* 120s）</text>
+<text x="88" y="182" font-size="11" fill="#185FA5">Cache-Aside 命中跳过 RestClient；调用经 Nacos lb + ResilienceTemplate（超时/重试/熔断）</text>
+<text x="628" y="146" font-size="11" text-anchor="end" fill="#185FA5">事务外</text>
+<line x1="340" y1="192" x2="340" y2="204" stroke="#0F6E56" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="208" width="600" height="68" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<circle cx="64" cy="242" r="12" fill="#0F6E56"/><text x="64" y="242" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">3</text>
+<text x="88" y="230" font-size="13" font-weight="500" fill="#04342C">独立事务 persistOrder（self 代理）</text>
+<text x="88" y="250" font-size="11" fill="#0F6E56">写 t_order(uniq_token, status=1) + t_order_detail 批量 + t_order_status_log；Redis 幂等键 TTL 3600s</text>
+<text x="88" y="266" font-size="11" fill="#0F6E56">同事务写 t_outbox：order.created（立即）+ order.timeout（延迟，mqTimeout 开启时）</text>
+<text x="628" y="230" font-size="11" text-anchor="end" fill="#0F6E56">事务内</text>
+<line x1="340" y1="276" x2="340" y2="288" stroke="#0F6E56" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="292" width="600" height="68" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<circle cx="64" cy="326" r="12" fill="#0F6E56"/><text x="64" y="326" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">4</text>
+<text x="88" y="314" font-size="13" font-weight="500" fill="#04342C">提交后：Outbox 异步投递</text>
+<text x="88" y="334" font-size="11" fill="#0F6E56">@Scheduled 扫 status=0（limit 50）→ EventPublisher.publish / publishDelayed → RabbitMQ → status=1</text>
+<text x="88" y="350" font-size="11" fill="#0F6E56">失败 retryCount++，达 10 次置 status=2 死信；语义「至少一次」，消费端按状态机幂等</text>
+<text x="628" y="314" font-size="11" text-anchor="end" fill="#0F6E56">至少一次</text>
+<rect x="40" y="376" width="600" height="44" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="394" font-size="11" fill="#0C447C">幂等 DB 兜底：insert 撞 uk_uniq_token → DuplicateKeyException → 按 uniq_token 查回已存在订单返回</text>
+<text x="52" y="410" font-size="11" fill="#185FA5">事务边界原则：远程调用全部在事务外，事务只包本地 DB 写，避免长事务；事件与订单同事务落库</text>
+</svg>
+  </figure></div>
+</section>
+
+<section id="a4">
+  <h2>四、订单状态机流转</h2>
+  <p class="desc">OrderStateMachine.TRANSITIONS 定义 7 个源状态、13 条合法边；所有变更都要过 assertCanTransit，非法流转抛 BizException。实线为主链路，虚线为取消 / 退款 / 备餐分支。</p>
+  <div class="figure"><figure>
+<svg viewBox="0 0 680 310" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>订单状态机流转图</title>
+<desc>1 待支付到 6 已完成的主链路，以及 7 已取消、8 已退款、9 备餐中三个分支状态。</desc>
+<text x="40" y="60" font-size="12" font-weight="500" fill="#0C447C">主链路（happy path）</text>
+<rect x="40" y="84" width="74" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="77" y="106" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">1 待支付</text>
+<rect x="127" y="84" width="74" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="164" y="106" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">2 待接单</text>
+<rect x="214" y="84" width="74" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="251" y="106" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">3 派单中</text>
+<rect x="301" y="84" width="74" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="338" y="106" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">4 待取餐</text>
+<rect x="388" y="84" width="74" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="425" y="106" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">5 配送中</text>
+<rect x="475" y="84" width="74" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="512" y="106" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">11 待确认</text>
+<rect x="562" y="84" width="74" height="44" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/><text x="599" y="106" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#04342C">6 已完成</text>
+<line x1="114" y1="106" x2="127" y2="106" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="201" y1="106" x2="214" y2="106" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="288" y1="106" x2="301" y2="106" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="375" y1="106" x2="388" y2="106" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="462" y1="106" x2="475" y2="106" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="549" y1="106" x2="562" y2="106" stroke="#0F6E56" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="40" y="164" font-size="12" font-weight="500" fill="#5F5E5A">分支与终态</text>
+<rect x="40" y="180" width="120" height="44" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/><text x="100" y="202" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#2C2C2A">7 已取消（1→7）</text>
+<rect x="214" y="180" width="120" height="44" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/><text x="274" y="202" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#2C2C2A">9 备餐中（3→9→4）</text>
+<rect x="400" y="180" width="120" height="44" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/><text x="460" y="202" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#2C2C2A">8 已退款（2/3/4/5→8）</text>
+<path d="M77 128 L77 158 L100 158 L100 180" fill="none" stroke="#5F5E5A" stroke-width="1" stroke-dasharray="3 3"/>
+<path d="M251 128 L251 158 L274 158 L274 180" fill="none" stroke="#5F5E5A" stroke-width="1" stroke-dasharray="3 3"/>
+<path d="M334 202 L350 202 L350 150 L338 150 L338 128" fill="none" stroke="#5F5E5A" stroke-width="1" stroke-dasharray="3 3"/>
+<path d="M425 128 L425 158 L460 158 L460 180" fill="none" stroke="#5F5E5A" stroke-width="1" stroke-dasharray="3 3"/>
+<rect x="40" y="250" width="600" height="40" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="268" font-size="11" fill="#0C447C">TRANSITIONS：7 个源状态 / 13 条合法边；assertCanTransit(from,to) 非法流转抛 BizException</text>
+<text x="52" y="284" font-size="11" fill="#185FA5">每次变更写 t_order_status_log（from / to / operatorType / operatorId）；7 取消与 8 退款为终态</text>
+</svg>
+  </figure></div>
+</section>
+
+<section id="a5">
+  <h2>五、派单调度与 A/B/C 三策略</h2>
+  <p class="desc">订单创建事件入池后，BatchDispatcher 每 5 秒做一次批次决策；A 最近贪心、B GEO 多因子加权（权重热加载）、C 匈牙利全局最优。结果回写订单服务并广播给骑手/用户。派单池是内存队列，Redis 只用于 geo:rider:online。</p>
+  <div class="figure"><figure>
+<svg viewBox="0 0 680 428" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>派单调度与 A/B/C 三策略信息流</title>
+<desc>订单创建事件入池、5 秒批次调度、三策略指派、结果落库回写与骑手通知，并标注手动抢单分支。</desc>
+<rect x="40" y="40" width="340" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="60" font-size="13" font-weight="500" fill="#0C447C">1 · 事件入池</text>
+<text x="52" y="78" font-size="11" fill="#185FA5">order.created → q.dispatch.assign → 内存 ConcurrentLinkedQueue</text>
+<line x1="210" y1="88" x2="210" y2="100" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="104" width="340" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="124" font-size="13" font-weight="500" fill="#0C447C">2 · 批次触发</text>
+<text x="52" y="142" font-size="11" fill="#185FA5">@Scheduled 5s（初始 15s）；tryLock + 非 manual + poll 非空</text>
+<line x1="210" y1="152" x2="210" y2="164" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="168" width="340" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="188" font-size="13" font-weight="500" fill="#0C447C">3 · 策略指派（右侧展开）</text>
+<text x="52" y="206" font-size="11" fill="#185FA5">onlineRiders 读 geo:rider:online；A/B/C 由 dispatch.strategy 热切换</text>
+<line x1="210" y1="216" x2="210" y2="228" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="232" width="340" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="252" font-size="13" font-weight="500" fill="#0C447C">4 · 落库与回写订单</text>
+<text x="52" y="270" font-size="11" fill="#185FA5">t_dispatch_record / t_batch_stat + PUT /internal/order/{no}/assign</text>
+<line x1="210" y1="280" x2="210" y2="292" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="296" width="340" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="316" font-size="13" font-weight="500" fill="#0C447C">5 · 通知与负载更新</text>
+<text x="52" y="334" font-size="11" fill="#185FA5">rider.assigned → q.order.rider → OrderWsHandler → /ws/order</text>
+<rect x="396" y="40" width="244" height="84" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="408" y="60" font-size="12" font-weight="500" fill="#04342C">A · NearestStrategy</text>
+<text x="408" y="80" font-size="11" fill="#0F6E56">按 createdAt 全量遍历，haversine 距离打分</text>
+<text x="408" y="98" font-size="11" fill="#0F6E56">score = 1/(1+dist/1000)；容量过滤</text>
+<text x="408" y="114" font-size="11" fill="#0F6E56">批内 selected 去重，每骑手每批 ≤1 单</text>
+<rect x="396" y="132" width="244" height="84" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="408" y="152" font-size="12" font-weight="500" fill="#04342C">B · GeoNearestStrategy</text>
+<text x="408" y="172" font-size="11" fill="#0F6E56">GEORADIUS 3000m 圈选最多 20 名骑手</text>
+<text x="408" y="190" font-size="11" fill="#0F6E56">距离/负载/公平三因子归一化加权</text>
+<text x="408" y="206" font-size="11" fill="#0F6E56">权重查 t_dispatch_config 热加载，缺省 1.0/0.3/0.2</text>
+<rect x="396" y="224" width="244" height="84" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="408" y="244" font-size="12" font-weight="500" fill="#04342C">C · HungarianBatchStrategy</text>
+<text x="408" y="264" font-size="11" fill="#0F6E56">cost = w1·接单距 + w2·送达距 + w3·负载</text>
+<text x="408" y="282" font-size="11" fill="#0F6E56">+ w4·超时松弛 + w5·公平；KM 求全局最小</text>
+<text x="408" y="298" font-size="11" fill="#0F6E56">maxMatrix=20 截断；整批共享 decisionTimeMs</text>
+<rect x="40" y="360" width="600" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="378" font-size="11" fill="#0C447C">manual 模式跳过自动批次：骑手 GET /dispatch/rider/pool → POST /dispatch/rider/pool/{no}/grab → 同样回写订单</text>
+<text x="52" y="396" font-size="11" fill="#185FA5">服务间调用：ServiceEndpointResolver（Nacos lb，失败回退直连）+ ResilienceTemplate（熔断 50%/10s，重试 3 次/500ms）</text>
+</svg>
+  </figure></div>
+</section>
+
+<section id="a6">
+  <h2>六、RabbitMQ 事件拓扑与消息流转</h2>
+  <p class="desc">三个交换机、五条消息通道。发布交换机按服务配置区分：mall-order 用 x.order（延迟用 x.order.delay），mall-dispatch 发 rider.assigned 时用 x.rider。所有 MQ 声明仅在 real 模式生效。</p>
+  <div class="figure"><figure>
+<svg viewBox="0 0 680 488" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>RabbitMQ 事件拓扑与消息流转</title>
+<desc>五个事件通道：订单创建入派单、支付通知商家、订单事件写站内消息、延迟超时关单、骑手指派推送用户。</desc>
+<text x="40" y="48" font-size="11" font-weight="500" fill="#5F5E5A">事件 / routingKey</text>
+<text x="190" y="48" font-size="11" font-weight="500" fill="#5F5E5A">交换机</text>
+<text x="340" y="48" font-size="11" font-weight="500" fill="#5F5E5A">队列</text>
+<text x="490" y="48" font-size="11" font-weight="500" fill="#5F5E5A">消费者 → 效果</text>
+<rect x="40" y="60" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="52" y="78" font-size="12" font-weight="500" fill="#0C447C">order.created</text><text x="52" y="94" font-size="11" fill="#185FA5">Outbox 同事务登记</text>
+<rect x="190" y="60" width="130" height="44" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/><text x="202" y="78" font-size="12" font-weight="500" fill="#04342C">x.order</text><text x="202" y="94" font-size="11" fill="#0F6E56">topic 交换机</text>
+<rect x="340" y="60" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="352" y="78" font-size="12" fill="#0C447C">q.dispatch.assign</text><text x="352" y="94" font-size="11" fill="#185FA5">队列</text>
+<rect x="490" y="60" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="502" y="78" font-size="12" fill="#0C447C">DispatchMqConsumer</text><text x="502" y="94" font-size="11" fill="#185FA5">入派单池，触发批次</text>
+<line x1="170" y1="82" x2="190" y2="82" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/><line x1="320" y1="82" x2="340" y2="82" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/><line x1="470" y1="82" x2="490" y2="82" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="136" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="52" y="154" font-size="12" font-weight="500" fill="#0C447C">order.paid</text><text x="52" y="170" font-size="11" fill="#185FA5">支付后直接 publish</text>
+<rect x="190" y="136" width="130" height="44" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/><text x="202" y="154" font-size="12" font-weight="500" fill="#04342C">x.order</text><text x="202" y="170" font-size="11" fill="#0F6E56">topic</text>
+<rect x="340" y="136" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="352" y="154" font-size="12" fill="#0C447C">q.shop.accept</text><text x="352" y="170" font-size="11" fill="#185FA5">队列</text>
+<rect x="490" y="136" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="502" y="154" font-size="12" fill="#0C447C">ShopPaidOrderConsumer</text><text x="502" y="170" font-size="11" fill="#185FA5">商家接单提醒</text>
+<line x1="170" y1="158" x2="190" y2="158" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/><line x1="320" y1="158" x2="340" y2="158" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/><line x1="470" y1="158" x2="490" y2="158" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="212" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="52" y="230" font-size="12" font-weight="500" fill="#0C447C">order.#</text><text x="52" y="246" font-size="11" fill="#185FA5">urged / status.changed</text>
+<rect x="190" y="212" width="130" height="44" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/><text x="202" y="230" font-size="12" font-weight="500" fill="#04342C">x.order</text><text x="202" y="246" font-size="11" fill="#0F6E56">topic 通配绑定</text>
+<rect x="340" y="212" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="352" y="230" font-size="12" fill="#0C447C">q.user.message</text><text x="352" y="246" font-size="11" fill="#185FA5">队列</text>
+<rect x="490" y="212" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="502" y="230" font-size="12" fill="#0C447C">MessageConsumer</text><text x="502" y="246" font-size="11" fill="#185FA5">写 t_message 站内消息</text>
+<line x1="170" y1="234" x2="190" y2="234" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/><line x1="320" y1="234" x2="340" y2="234" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/><line x1="470" y1="234" x2="490" y2="234" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="288" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="52" y="306" font-size="12" font-weight="500" fill="#0C447C">order.timeout</text><text x="52" y="322" font-size="11" fill="#185FA5">Outbox 延迟登记</text>
+<rect x="190" y="288" width="130" height="44" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/><text x="202" y="306" font-size="12" font-weight="500" fill="#04342C">x.order.delay</text><text x="202" y="322" font-size="11" fill="#0F6E56">x-delayed-message</text>
+<rect x="340" y="288" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="352" y="306" font-size="12" fill="#0C447C">q.order.timeout</text><text x="352" y="322" font-size="11" fill="#185FA5">队列</text>
+<rect x="490" y="288" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="502" y="306" font-size="12" fill="#0C447C">TimeoutCloseConsumer</text><text x="502" y="322" font-size="11" fill="#185FA5">超时未支付自动关单</text>
+<line x1="170" y1="310" x2="190" y2="310" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/><line x1="320" y1="310" x2="340" y2="310" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/><line x1="470" y1="310" x2="490" y2="310" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="364" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="52" y="382" font-size="12" font-weight="500" fill="#0C447C">rider.assigned</text><text x="52" y="398" font-size="11" fill="#185FA5">批次/抢单后 publish</text>
+<rect x="190" y="364" width="130" height="44" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/><text x="202" y="382" font-size="12" font-weight="500" fill="#04342C">x.rider</text><text x="202" y="398" font-size="11" fill="#0F6E56">topic（dispatch 侧）</text>
+<rect x="340" y="364" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="352" y="382" font-size="12" fill="#0C447C">q.order.rider</text><text x="352" y="398" font-size="11" fill="#185FA5">队列</text>
+<rect x="490" y="364" width="130" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/><text x="502" y="382" font-size="12" fill="#0C447C">RiderAssignedConsumer</text><text x="502" y="398" font-size="11" fill="#185FA5">OrderWsHandler → /ws/order</text>
+<line x1="170" y1="386" x2="190" y2="386" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/><line x1="320" y1="386" x2="340" y2="386" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/><line x1="470" y1="386" x2="490" y2="386" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="424" width="600" height="44" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="442" font-size="11" fill="#0C447C">发布交换机按服务配置：mall-order = x.order / delayed = x.order.delay；mall-dispatch = x.rider</text>
+<text x="52" y="458" font-size="11" fill="#185FA5">所有 MQ 声明均 @ConditionalOnProperty(mall.mock.enabled=false)；mock 模式 EventPublisher 仅打日志</text>
+</svg>
+  </figure></div>
+</section>
+
+<footer>
+  <strong>使用说明</strong>：本文件自包含，无外部依赖，可直接双击离线打开；浏览器打印（Ctrl+P）可导出 PDF，适合作为论文/PPT 插图来源。同目录下的 6 个 .svg 为可单独插入的矢量图。
+  <ul>
+    <li>派单池是内存 ConcurrentLinkedQueue，不是 Redis 结构；Redis 在派单域只用于 geo:rider:online。</li>
+    <li>网关白名单为精确路径匹配，配置中的 /actuator/**（glob）实际不会命中，从网关访问监控端点会要求 token。</li>
+    <li>图 3 与图 6 需连起来看：order.created / order.timeout 由 Outbox 投递，order.paid / order.urged / order.status.changed 直接发布。</li>
+  </ul>
+</footer>
+</div>
+</body>
+</html>

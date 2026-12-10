@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 680 432" width="680" height="432" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>mall 微服务总体架构</title>
+<desc>五端前端经网关接入五个微服务，底层依赖 MySQL、Redis、RabbitMQ、Nacos，另有独立仿真器与共享库。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<rect x="40" y="40" width="600" height="62" rx="12" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="58" font-size="12" font-weight="500" fill="#0C447C">前端 mall-h5 · Vue3 / Vite · 47 页面</text>
+<text x="628" y="58" font-size="11" text-anchor="end" fill="#185FA5">vite proxy /api → :8080 · /ws → :8080</text>
+<rect x="52" y="68" width="108" height="24" rx="6" fill="#B5D4F4"/><text x="106" y="80" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">user 用户端</text>
+<rect x="168" y="68" width="108" height="24" rx="6" fill="#B5D4F4"/><text x="222" y="80" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">shop 商家端</text>
+<rect x="284" y="68" width="108" height="24" rx="6" fill="#B5D4F4"/><text x="338" y="80" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">rider 骑手端</text>
+<rect x="400" y="68" width="108" height="24" rx="6" fill="#B5D4F4"/><text x="454" y="80" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">admin 管理端</text>
+<rect x="516" y="68" width="108" height="24" rx="6" fill="#B5D4F4"/><text x="570" y="80" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#0C447C">portal 门户</text>
+<line x1="340" y1="102" x2="340" y2="114" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="118" width="600" height="54" rx="12" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="137" font-size="12" font-weight="500" fill="#0C447C">网关 mall-gateway :8080 · JwtAuthFilter（order = -100）</text>
+<text x="52" y="156" font-size="11" fill="#185FA5">StripPrefix=1 · 5 条路由 · mock 直连 http://localhost:808X / real 走 lb://mall-xxx（Nacos）</text>
+<line x1="340" y1="172" x2="340" y2="184" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="188" width="600" height="92" rx="12" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="205" font-size="12" font-weight="500" fill="#0C447C">业务微服务层 · Spring Boot 3.2.5 / Java 21</text>
+<rect x="52" y="216" width="112" height="48" rx="8" fill="#B5D4F4"/><text x="108" y="234" font-size="11" font-weight="500" text-anchor="middle" fill="#042C53">mall-user</text><text x="108" y="252" font-size="11" text-anchor="middle" fill="#0C447C">8081 · 账号/地址</text>
+<rect x="170" y="216" width="112" height="48" rx="8" fill="#B5D4F4"/><text x="226" y="234" font-size="11" font-weight="500" text-anchor="middle" fill="#042C53">mall-shop</text><text x="226" y="252" font-size="11" text-anchor="middle" fill="#0C447C">8082 · 店铺/菜品</text>
+<rect x="288" y="216" width="112" height="48" rx="8" fill="#B5D4F4"/><text x="344" y="234" font-size="11" font-weight="500" text-anchor="middle" fill="#042C53">mall-order</text><text x="344" y="252" font-size="11" text-anchor="middle" fill="#0C447C">8083 · 订单/评价</text>
+<rect x="406" y="216" width="112" height="48" rx="8" fill="#B5D4F4"/><text x="462" y="234" font-size="11" font-weight="500" text-anchor="middle" fill="#042C53">mall-dispatch</text><text x="462" y="252" font-size="11" text-anchor="middle" fill="#0C447C">8084 · 派单/骑手</text>
+<rect x="524" y="216" width="112" height="48" rx="8" fill="#B5D4F4"/><text x="580" y="234" font-size="11" font-weight="500" text-anchor="middle" fill="#042C53">mall-common</text><text x="580" y="252" font-size="11" text-anchor="middle" fill="#0C447C">共享 · 非服务</text>
+<text x="52" y="275" font-size="11" fill="#185FA5">共享能力：JWT / 位掩码 / ResilienceTemplate / Nacos 端点解析 / CacheService / EventPublisher / GeoIndex</text>
+<line x1="340" y1="280" x2="340" y2="292" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="296" width="600" height="56" rx="12" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text x="52" y="314" font-size="12" font-weight="500" fill="#2C2C2A">基础设施（real 模式；mock 用 H2 + 内存实现，零中间件）</text>
+<rect x="52" y="324" width="140" height="22" rx="6" fill="#D3D1C7"/><text x="122" y="335" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#2C2C2A">MySQL mall_db · 16 表</text>
+<rect x="200" y="324" width="140" height="22" rx="6" fill="#D3D1C7"/><text x="270" y="335" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#2C2C2A">Redis 缓存/幂等/GEO</text>
+<rect x="348" y="324" width="140" height="22" rx="6" fill="#D3D1C7"/><text x="418" y="335" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#2C2C2A">RabbitMQ 3 交换机</text>
+<rect x="496" y="324" width="140" height="22" rx="6" fill="#D3D1C7"/><text x="566" y="335" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#2C2C2A">Nacos :8848 注册/配置</text>
+<rect x="40" y="372" width="600" height="40" rx="12" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text x="52" y="396" font-size="11" fill="#2C2C2A">mall-sim 独立仿真器（非 Web）→ sim-result.csv：A/B/C × 5/10/20 骑手 × λ 2.0/4.0 = 18 组指标</text>
+</svg>

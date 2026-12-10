@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 680 440" width="680" height="440" role="img" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<title>下单三段式与 Outbox 事务消息流</title>
+<desc>幂等前置、远程校验重算、独立事务落库、Outbox 异步投递四个阶段，标注事务边界与幂等兜底。</desc>
+<rect x="40" y="40" width="600" height="68" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<circle cx="64" cy="74" r="12" fill="#185FA5"/><text x="64" y="74" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">1</text>
+<text x="88" y="62" font-size="13" font-weight="500" fill="#0C447C">幂等前置</text>
+<text x="88" y="82" font-size="11" fill="#185FA5">查 Redis 键 idempotent:&lt;key&gt;；命中则查回首单直接返回 orderNo + total，跳过全部远程调用</text>
+<text x="88" y="98" font-size="11" fill="#185FA5">必须在远程校验之前，避免重复提交浪费跨服务调用</text>
+<text x="628" y="62" font-size="11" text-anchor="end" fill="#185FA5">事务外</text>
+<line x1="340" y1="108" x2="340" y2="120" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="124" width="600" height="68" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<circle cx="64" cy="158" r="12" fill="#185FA5"/><text x="64" y="158" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">2</text>
+<text x="88" y="146" font-size="13" font-weight="500" fill="#0C447C">远程校验 + 服务端重算金额</text>
+<text x="88" y="166" font-size="11" fill="#185FA5">fetchAddress→user（o:addr:* 600s）、fetchShop→shop（o:shop:* 300s）、fetchDishes→shop（o:dishes:* 120s）</text>
+<text x="88" y="182" font-size="11" fill="#185FA5">Cache-Aside 命中跳过 RestClient；调用经 Nacos lb + ResilienceTemplate（超时/重试/熔断）</text>
+<text x="628" y="146" font-size="11" text-anchor="end" fill="#185FA5">事务外</text>
+<line x1="340" y1="192" x2="340" y2="204" stroke="#0F6E56" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="208" width="600" height="68" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<circle cx="64" cy="242" r="12" fill="#0F6E56"/><text x="64" y="242" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">3</text>
+<text x="88" y="230" font-size="13" font-weight="500" fill="#04342C">独立事务 persistOrder（self 代理）</text>
+<text x="88" y="250" font-size="11" fill="#0F6E56">写 t_order(uniq_token, status=1) + t_order_detail 批量 + t_order_status_log；Redis 幂等键 TTL 3600s</text>
+<text x="88" y="266" font-size="11" fill="#0F6E56">同事务写 t_outbox：order.created（立即）+ order.timeout（延迟，mqTimeout 开启时）</text>
+<text x="628" y="230" font-size="11" text-anchor="end" fill="#0F6E56">事务内</text>
+<line x1="340" y1="276" x2="340" y2="288" stroke="#0F6E56" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="292" width="600" height="68" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<circle cx="64" cy="326" r="12" fill="#0F6E56"/><text x="64" y="326" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">4</text>
+<text x="88" y="314" font-size="13" font-weight="500" fill="#04342C">提交后：Outbox 异步投递</text>
+<text x="88" y="334" font-size="11" fill="#0F6E56">@Scheduled 扫 status=0（limit 50）→ EventPublisher.publish / publishDelayed → RabbitMQ → status=1</text>
+<text x="88" y="350" font-size="11" fill="#0F6E56">失败 retryCount++，达 10 次置 status=2 死信；语义「至少一次」，消费端按状态机幂等</text>
+<text x="628" y="314" font-size="11" text-anchor="end" fill="#0F6E56">至少一次</text>
+<rect x="40" y="376" width="600" height="44" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="394" font-size="11" fill="#0C447C">幂等 DB 兜底：insert 撞 uk_uniq_token → DuplicateKeyException → 按 uniq_token 查回已存在订单返回</text>
+<text x="52" y="410" font-size="11" fill="#185FA5">事务边界原则：远程调用全部在事务外，事务只包本地 DB 写，避免长事务；事件与订单同事务落库</text>
+</svg>

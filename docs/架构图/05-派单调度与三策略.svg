@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 680 428" width="680" height="428" role="img" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<title>派单调度与 A/B/C 三策略信息流</title>
+<desc>订单创建事件入池、5 秒批次调度、三策略指派、结果落库回写与骑手通知，并标注手动抢单分支。</desc>
+<rect x="40" y="40" width="340" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="60" font-size="13" font-weight="500" fill="#0C447C">1 · 事件入池</text>
+<text x="52" y="78" font-size="11" fill="#185FA5">order.created → q.dispatch.assign → 内存 ConcurrentLinkedQueue</text>
+<line x1="210" y1="88" x2="210" y2="100" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="104" width="340" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="124" font-size="13" font-weight="500" fill="#0C447C">2 · 批次触发</text>
+<text x="52" y="142" font-size="11" fill="#185FA5">@Scheduled 5s（初始 15s）；tryLock + 非 manual + poll 非空</text>
+<line x1="210" y1="152" x2="210" y2="164" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="168" width="340" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="188" font-size="13" font-weight="500" fill="#0C447C">3 · 策略指派（右侧展开）</text>
+<text x="52" y="206" font-size="11" fill="#185FA5">onlineRiders 读 geo:rider:online；A/B/C 由 dispatch.strategy 热切换</text>
+<line x1="210" y1="216" x2="210" y2="228" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="232" width="340" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="252" font-size="13" font-weight="500" fill="#0C447C">4 · 落库与回写订单</text>
+<text x="52" y="270" font-size="11" fill="#185FA5">t_dispatch_record / t_batch_stat + PUT /internal/order/{no}/assign</text>
+<line x1="210" y1="280" x2="210" y2="292" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="296" width="340" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="316" font-size="13" font-weight="500" fill="#0C447C">5 · 通知与负载更新</text>
+<text x="52" y="334" font-size="11" fill="#185FA5">rider.assigned → q.order.rider → OrderWsHandler → /ws/order</text>
+<rect x="396" y="40" width="244" height="84" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="408" y="60" font-size="12" font-weight="500" fill="#04342C">A · NearestStrategy</text>
+<text x="408" y="80" font-size="11" fill="#0F6E56">按 createdAt 全量遍历，haversine 距离打分</text>
+<text x="408" y="98" font-size="11" fill="#0F6E56">score = 1/(1+dist/1000)；容量过滤</text>
+<text x="408" y="114" font-size="11" fill="#0F6E56">批内 selected 去重，每骑手每批 ≤1 单</text>
+<rect x="396" y="132" width="244" height="84" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="408" y="152" font-size="12" font-weight="500" fill="#04342C">B · GeoNearestStrategy</text>
+<text x="408" y="172" font-size="11" fill="#0F6E56">GEORADIUS 3000m 圈选最多 20 名骑手</text>
+<text x="408" y="190" font-size="11" fill="#0F6E56">距离/负载/公平三因子归一化加权</text>
+<text x="408" y="206" font-size="11" fill="#0F6E56">权重查 t_dispatch_config 热加载，缺省 1.0/0.3/0.2</text>
+<rect x="396" y="224" width="244" height="84" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="408" y="244" font-size="12" font-weight="500" fill="#04342C">C · HungarianBatchStrategy</text>
+<text x="408" y="264" font-size="11" fill="#0F6E56">cost = w1·接单距 + w2·送达距 + w3·负载</text>
+<text x="408" y="282" font-size="11" fill="#0F6E56">+ w4·超时松弛 + w5·公平；KM 求全局最小</text>
+<text x="408" y="298" font-size="11" fill="#0F6E56">maxMatrix=20 截断；整批共享 decisionTimeMs</text>
+<rect x="40" y="360" width="600" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="52" y="378" font-size="11" fill="#0C447C">manual 模式跳过自动批次：骑手 GET /dispatch/rider/pool → POST /dispatch/rider/pool/{no}/grab → 同样回写订单</text>
+<text x="52" y="396" font-size="11" fill="#185FA5">服务间调用：ServiceEndpointResolver（Nacos lb，失败回退直连）+ ResilienceTemplate（熔断 50%/10s，重试 3 次/500ms）</text>
+</svg>

@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="840" viewBox="0 0 1120 840" font-family="'Segoe UI','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#546e7a"/>
+    </marker>
+    <marker id="arrowD" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#90a4ae"/>
+    </marker>
+    <style>
+      .title{font-size:22px;font-weight:700;fill:#1a237e}
+      .sub{font-size:12px;fill:#607d8b}
+      .box{stroke-width:1.5;rx:10}
+      .lbl{font-size:14px;font-weight:600;fill:#263238}
+      .sm{font-size:11px;fill:#546e7a}
+      .tag{font-size:11px;font-weight:600}
+      .grp{fill:#fafbfc;stroke:#cfd8dc;stroke-width:1.2;stroke-dasharray:5 4;rx:14}
+      .glbl{font-size:13px;font-weight:700;fill:#78909c}
+    </style>
+  </defs>
+
+  <!-- background -->
+  <rect width="1120" height="840" fill="#ffffff"/>
+
+  <!-- title -->
+  <text x="560" y="36" text-anchor="middle" class="title">类美团外卖平台 · mall 微服务架构图</text>
+  <text x="560" y="58" text-anchor="middle" class="sub">Spring Boot 3.2.5 / Spring Cloud Alibaba / Java 21 · 双模（Mock-H2 / Real-中间件）· 事件驱动 + 韧性调用</text>
+
+  <!-- ===== Layer groups ===== -->
+  <rect x="30" y="80" width="1060" height="84" class="grp"/>
+  <text x="42" y="100" class="glbl">客户端层</text>
+
+  <rect x="30" y="190" width="1060" height="86" class="grp"/>
+  <text x="42" y="210" class="glbl">接入层</text>
+
+  <rect x="30" y="306" width="1060" height="118" class="grp"/>
+  <text x="42" y="326" class="glbl">业务服务层</text>
+
+  <rect x="30" y="456" width="1060" height="120" class="grp"/>
+  <text x="42" y="476" class="glbl">中间件层</text>
+
+  <!-- ===== Client ===== -->
+  <rect x="410" y="112" width="300" height="44" rx="10" fill="#e3f2fd" stroke="#1e88e5" class="box"/>
+  <text x="560" y="140" text-anchor="middle" class="lbl">mall-h5（Vue3 + ElementPlus）</text>
+
+  <!-- ===== Gateway ===== -->
+  <rect x="350" y="214" width="330" height="54" rx="10" fill="#fff3e0" stroke="#fb8c00" class="box"/>
+  <text x="515" y="238" text-anchor="middle" class="lbl">API Gateway :8080</text>
+  <text x="515" y="258" text-anchor="middle" class="sm">JWT 鉴权 · 路由 · 白名单 · 限流</text>
+
+  <!-- ===== Nacos ===== -->
+  <rect x="820" y="214" width="200" height="54" rx="10" fill="#fce4ec" stroke="#ec407a" class="box"/>
+  <text x="920" y="238" text-anchor="middle" class="lbl">Nacos :8848</text>
+  <text x="920" y="258" text-anchor="middle" class="sm">服务注册 · 配置</text>
+
+  <!-- ===== Services ===== -->
+  <!-- user -->
+  <rect x="40" y="338" width="180" height="74" rx="10" fill="#e8f5e9" stroke="#43a047" class="box"/>
+  <text x="130" y="366" text-anchor="middle" class="lbl">mall-user :8081</text>
+  <text x="130" y="386" text-anchor="middle" class="sm">注册/登录/JWT 签发</text>
+  <text x="130" y="402" text-anchor="middle" class="sm">角色位掩码 · 用户/地址</text>
+
+  <!-- shop -->
+  <rect x="250" y="338" width="180" height="74" rx="10" fill="#e8f5e9" stroke="#43a047" class="box"/>
+  <text x="340" y="366" text-anchor="middle" class="lbl">mall-shop :8082</text>
+  <text x="340" y="386" text-anchor="middle" class="sm">店铺/商品/接单</text>
+  <text x="340" y="402" text-anchor="middle" class="sm">ensureShop 懒建档</text>
+
+  <!-- order -->
+  <rect x="460" y="338" width="180" height="74" rx="10" fill="#e0f2f1" stroke="#00897b" class="box"/>
+  <text x="550" y="366" text-anchor="middle" class="lbl">mall-order :8083</text>
+  <text x="550" y="386" text-anchor="middle" class="sm">下单/状态机/事件发布</text>
+  <text x="550" y="402" text-anchor="middle" class="sm">超时+熔断+重试(已落地)</text>
+
+  <!-- dispatch -->
+  <rect x="670" y="338" width="180" height="74" rx="10" fill="#e8f5e9" stroke="#43a047" class="box"/>
+  <text x="760" y="366" text-anchor="middle" class="lbl">mall-dispatch :8084</text>
+  <text x="760" y="386" text-anchor="middle" class="sm">派单策略/抢单/骑手</text>
+  <text x="760" y="402" text-anchor="middle" class="sm">匈牙利/KM 批量指派</text>
+
+  <!-- sim -->
+  <rect x="880" y="338" width="180" height="74" rx="10" fill="#e8f5e9" stroke="#43a047" class="box"/>
+  <text x="970" y="366" text-anchor="middle" class="lbl">mall-sim</text>
+  <text x="970" y="386" text-anchor="middle" class="sm">骑手/商家/用户</text>
+  <text x="970" y="402" text-anchor="middle" class="sm">行为模拟器</text>
+
+  <!-- ===== Middleware ===== -->
+  <rect x="60" y="488" width="210" height="76" rx="10" fill="#f3e5f5" stroke="#8e24aa" class="box"/>
+  <text x="165" y="516" text-anchor="middle" class="lbl">RabbitMQ</text>
+  <text x="165" y="536" text-anchor="middle" class="sm">Topic + x-delayed-message</text>
+  <text x="165" y="552" text-anchor="middle" class="sm">order.created/paid/timeout</text>
+
+  <rect x="320" y="488" width="210" height="76" rx="10" fill="#e0f7fa" stroke="#00acc1" class="box"/>
+  <text x="425" y="516" text-anchor="middle" class="lbl">Redis</text>
+  <text x="425" y="536" text-anchor="middle" class="sm">幂等 key / 缓存</text>
+  <text x="425" y="552" text-anchor="middle" class="sm">会话/热点数据</text>
+
+  <rect x="580" y="488" width="220" height="76" rx="10" fill="#ffebee" stroke="#e53935" class="box"/>
+  <text x="690" y="516" text-anchor="middle" class="lbl">MySQL · mall_db</text>
+  <text x="690" y="536" text-anchor="middle" class="sm">t_user/t_shop/t_order</text>
+  <text x="690" y="552" text-anchor="middle" class="sm">t_rider/t_dispatch_config</text>
+
+  <rect x="860" y="488" width="210" height="76" rx="10" fill="#ffffff" stroke="#90a4ae" stroke-dasharray="6 4" class="box"/>
+  <text x="965" y="516" text-anchor="middle" class="lbl">mall-common</text>
+  <text x="965" y="536" text-anchor="middle" class="sm">共享库(编译期)</text>
+  <text x="965" y="552" text-anchor="middle" class="sm">JWT/Result/异常/Resilience</text>
+
+  <!-- ===================== CONNECTORS ===================== -->
+  <!-- Client -> Gateway -->
+  <line x1="560" y1="156" x2="560" y2="212" stroke="#546e7a" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="572" y="188" class="sm">HTTPS/JSON · Bearer</text>
+
+  <!-- Gateway -> Nacos (registry) -->
+  <line x1="680" y1="241" x2="818" y2="241" stroke="#90a4ae" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowD)"/>
+  <text x="700" y="232" class="sm">注册/发现</text>
+
+  <!-- Gateway -> services (fan) -->
+  <line x1="515" y1="268" x2="130" y2="336" stroke="#546e7a" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="515" y1="268" x2="340" y2="336" stroke="#546e7a" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="515" y1="268" x2="550" y2="336" stroke="#546e7a" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="515" y1="268" x2="760" y2="336" stroke="#546e7a" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="515" y1="268" x2="970" y2="336" stroke="#546e7a" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="600" y="300" class="sm">路由 lb://(real) / http(mock)</text>
+
+  <!-- Services -> Nacos (discover) -->
+  <path d="M340,412 C340,440 920,440 920,270" fill="none" stroke="#90a4ae" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#arrowD)"/>
+  <text x="640" y="432" class="sm">服务注册/发现（Nacos）</text>
+
+  <!-- order -> shop (RestClient) -->
+  <path d="M460,366 C440,366 440,360 430,360" fill="none" stroke="#00897b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="444" y="352" class="sm" font-size="9">/internal/*</text>
+
+  <!-- order -> user (RestClient, curve) -->
+  <path d="M460,380 C360,400 320,400 220,384" fill="none" stroke="#00897b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="300" y="408" class="sm" font-size="10">RestClient · 超时+熔断+重试</text>
+
+  <!-- order -> RabbitMQ (publish) -->
+  <path d="M550,412 C550,460 165,460 165,486" fill="none" stroke="#8e24aa" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="330" y="464" class="sm">publish order.created / order.timeout(delay)</text>
+
+  <!-- RabbitMQ -> dispatch (consume) -->
+  <path d="M270,526 C460,560 600,560 670,488" fill="none" stroke="#8e24aa" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="400" y="582" class="sm">consume → 派单 → q.dispatch.assign</text>
+
+  <!-- dispatch -> order (RestClient) -->
+  <path d="M670,366 C655,366 655,360 640,360" fill="none" stroke="#43a047" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="650" y="352" class="sm" font-size="9">RestClient</text>
+
+  <!-- dispatch -> user (RestClient) -->
+  <path d="M670,380 C500,420 360,420 220,392" fill="none" stroke="#43a047" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="430" y="438" class="sm" font-size="10">RestClient（待加韧性层）</text>
+
+  <!-- services -> middleware (JDBC/Redis/AMQP bus) -->
+  <line x1="550" y1="412" x2="550" y2="486" stroke="#90a4ae" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrowD)"/>
+  <text x="560" y="452" class="sm">JDBC / Redis / AMQP</text>
+
+  <!-- common shared across services (left band note) -->
+  <text x="42" y="700" class="glbl">横切关注点</text>
+  <rect x="42" y="714" width="1036" height="96" rx="12" fill="#f5f7fa" stroke="#cfd8dc"/>
+  <text x="60" y="740" class="sm">• 统一响应 <tspan class="tag" fill="#00897b">Result&lt;T&gt;</tspan> / 业务异常 <tspan class="tag" fill="#e53935">BizException</tspan> / 全局异常处理器（mall-common）</text>
+  <text x="60" y="762" class="sm">• JWT 双写 roles(long 位掩码) + role(单值)；网关注入 X-User-Id / X-User-Role / X-User-Roles</text>
+  <text x="60" y="784" class="sm">• 韧性模板：CircuitBreaker(失败率50%) 包 Retry(3次) 包 Supplier，catch 降级（仅 order 落地，待推广到 dispatch/user/shop）</text>
+  <text x="60" y="806" class="sm">• 配置外部化 ${ENV:默认}（MALL_* 环境变量），双模 profile 切换 mock / real</text>
+
+  <text x="560" y="832" text-anchor="middle" class="sub">实线=主调用链 · 虚线=注册发现/数据访问 · 颜色区分层级</text>
+</svg>

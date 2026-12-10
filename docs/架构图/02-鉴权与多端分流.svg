@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 680 424" width="680" height="424" role="img" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<title>JWT 鉴权与多端分流信息流</title>
+<desc>门户登录签发 JWT，前端携带 Bearer token，网关校验后注入 X-User 系列请求头，下游与前端分别按位掩码判定权限并分流。</desc>
+<rect x="40" y="40" width="600" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<circle cx="64" cy="64" r="12" fill="#185FA5"/><text x="64" y="64" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">1</text>
+<text x="88" y="60" font-size="13" font-weight="500" fill="#0C447C">门户 /portal 登录或注册</text>
+<text x="88" y="78" font-size="11" fill="#185FA5">POST /api/user/login、/api/user/register（网关白名单精确匹配，/ws/** 直接放行）</text>
+<text x="628" y="60" font-size="11" text-anchor="end" fill="#185FA5">入口</text>
+<line x1="340" y1="88" x2="340" y2="100" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="104" width="600" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<circle cx="64" cy="128" r="12" fill="#185FA5"/><text x="64" y="128" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">2</text>
+<text x="88" y="124" font-size="13" font-weight="500" fill="#0C447C">UserService.login 签发 JWT</text>
+<text x="88" y="142" font-size="11" fill="#185FA5">claims：subject=userId、roles=位掩码 long、role=primary 单值、exp=720min（HMAC）</text>
+<text x="628" y="124" font-size="11" text-anchor="end" fill="#185FA5">签发</text>
+<line x1="340" y1="152" x2="340" y2="164" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="168" width="600" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<circle cx="64" cy="192" r="12" fill="#185FA5"/><text x="64" y="192" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">3</text>
+<text x="88" y="188" font-size="13" font-weight="500" fill="#0C447C">前端保存并注入请求头</text>
+<text x="88" y="206" font-size="11" fill="#185FA5">浏览器本地 token → request.js 拦截器加 Authorization: Bearer &lt;token&gt;</text>
+<text x="628" y="188" font-size="11" text-anchor="end" fill="#185FA5">携带</text>
+<line x1="340" y1="216" x2="340" y2="228" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="232" width="600" height="48" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<circle cx="64" cy="256" r="12" fill="#185FA5"/><text x="64" y="256" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">4</text>
+<text x="88" y="252" font-size="13" font-weight="500" fill="#0C447C">网关 JwtAuthFilter 校验并 mutate 请求</text>
+<text x="88" y="270" font-size="11" fill="#185FA5">注入 X-User-Id / X-User-Role / X-User-Roles；校验失败返回 HTTP 401 + code=401</text>
+<text x="628" y="252" font-size="11" text-anchor="end" fill="#185FA5">校验</text>
+<line x1="340" y1="280" x2="340" y2="292" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="40" y="296" width="600" height="48" rx="10" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<circle cx="64" cy="320" r="12" fill="#5F5E5A"/><text x="64" y="320" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">5</text>
+<text x="88" y="316" font-size="13" font-weight="500" fill="#2C2C2A">双端判定与按角色分流</text>
+<text x="88" y="334" font-size="11" fill="#5F5E5A">下游 RoleBitmask.has(roles,ADMIN)→403；前端 beforeEach 位掩码→/403；homeByRoles 跳对应端</text>
+<text x="628" y="316" font-size="11" text-anchor="end" fill="#5F5E5A">分流</text>
+<rect x="40" y="360" width="600" height="44" rx="10" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text x="52" y="378" font-size="11" fill="#2C2C2A">位掩码：USER=1 / SHOP=2 / RIDER=4 / ADMIN=8；primary 优先级 ADMIN &gt; RIDER &gt; SHOP &gt; USER</text>
+<text x="52" y="394" font-size="11" fill="#5F5E5A">401 来自网关（HTTP 401）；403 来自下游 BizException(403)（HTTP 200 + body code=403）或前端路由守卫</text>
+</svg>
