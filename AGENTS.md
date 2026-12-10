@@ -1,7 +1,7 @@
 # AGENTS.md — mall 外卖平台（毕业设计）项目上下文
 
 > 面向后续在本仓库工作的 AI Agent。本文件只写"读了代码才能确认"的事实与踩过的坑，
-> 详细历史决策见 `.workbuddy/memory/MEMORY.md` 与根目录各主题文档。
+> 详细历史决策见 `.workbuddy/memory/MEMORY.md` 与 `docs/INDEX.md` 指向的主题文档。
 
 ## 1. 项目是什么
 
@@ -100,7 +100,7 @@ token 由 `prepare-pool.mjs` 批量注册+登录写入 `pool-users.csv`（用户
 - **鉴权与多端分流**：网关 JWT 校验 + 白名单（`/api/user/login`、`/api/flash/menu`、`/actuator/**` 等）；
   用户角色用位掩码 `t_user.roles`（USER=1/SHOP=2/RIDER=4/ADMIN=8）。
 - **下单三段式 + Outbox**：业务表与 outbox 同事务落库，`@Scheduled` 再投递到 MQ，保证不丢事件。
-- **幂等**：`uniq_token` 唯一索引 + Redis 锁，六类场景链路见 `幂等六类场景链路详解.md`。
+- **幂等**：`uniq_token` 唯一索引 + Redis 锁，六类场景链路见 `docs/方案/可靠性/幂等六类场景链路详解.md`。
 - **订单状态机**：RabbitMQ `x-delayed-message`（`x.order.delay`）做延迟关单，`mall.order.mq-timeout=false` 可回退扫描器。
 - **派单**：策略 A/B/C，`GeoNearestStrategy` + 匈牙利批量指派，权重可由 `t_dispatch_config` 热覆盖；
   `dispatch.mode=auto` 约 250ms 自动抢单。
@@ -130,10 +130,34 @@ token 由 `prepare-pool.mjs` 批量注册+登录写入 `pool-users.csv`（用户
 
 - 配置一律 `${ENV_KEY:默认值}` 外部化，不在代码里写死地址与密钥。
 - 包结构固定 `controller / service / mapper / entity / dto / vo / config / mq`，秒杀在 `order/flash/`，分片算法在 `order/sharding/`。
-- 根目录是"文档即笔记"：中文主题文件平铺，命名 `主题_日期.md`（方案 / 实施记录 / 排查报告 / 验收报告四类）；
-  架构图在 `docs/`（svg + html），接口文档是 `项目接口文档.md`，SQL 迁移在 `mall/sql/`，按序号命名。
-- `.workbuddy/memory/` 是长期记忆（`MEMORY.md` 为索引，按日归档），属于工作产物而非代码，不要清理。
-- `*.log`、`target/`、`node_modules/`、`.history/`、`*.bak` 已被 `.gitignore` 忽略，不要提交。
+- SQL 迁移在 `mall/sql/`，按序号命名。
+
+### 文档怎么读（多 agent 共用仓库，务必遵守）
+
+根目录只放本文件。全部主题文档已收进 `docs/`，**唯一入口是 `docs/INDEX.md`**。
+
+1. 先读本文件 §8 红线、§5 命令，再看 `docs/INDEX.md` 的「按任务找文档」。
+2. 只打开命中的那一篇。**禁止 `Glob **/*.md` 全量读**——`docs/` 有 96 个文件约 1.1 MB，
+   全读既吃光上下文，又会把 10 月的旧方案当成现状。
+3. 判断「现在做到哪一步」看 `docs/实施记录/` 里 12 月的那几篇，不要信 `docs/归档/`
+   和 `docs/INDEX.md` §3 标了 `[stale]` 的文档。
+4. `docs/归档/` 默认不读，只在追溯历史决策时进。
+5. 想按旧路径找文件（原文件都平铺在根目录），查 `docs/归档/MOVED.tsv`。
+
+### 新增文档放哪里
+
+- 新文档一律进 `docs/` 对应的子目录，**不要再往根目录扔 md**。
+- 命名 `主题_日期.md`；四类：方案 / 实施记录 / 排查报告 / 验收报告。
+- 旧版被新版取代时，把旧版移入 `docs/归档/` 并在 `docs/INDEX.md` §4 登记，
+  不要两份并存在原目录——这是上一轮文档堆积到 87 篇的主因。
+
+### 别碰别的 agent 的私有记忆
+
+- `.workbuddy/memory/`（`MEMORY.md` 为索引，按日归档）、`.cursor/`、`.claude/`、`.qoder/`
+  是各 AI 工具的私有记忆，已 gitignore。**不属于共享契约：不要清理、不要提交，也不要当事实来源。**
+- 共享的协作约定放 `.agent/`（`memory/` 存结论、`handoff/` 存交接单），规则见 `.agent/README.md`。
+- `.archive/` 是文档回滚备份（含 SHA256 清单），已 gitignore，只读不改。
+- `*.log`、`target/`、`node_modules/`、`.history/`、`*.bak` 同样忽略，不要提交。
 
 ## 10. 交互红线
 
