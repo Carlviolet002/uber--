@@ -30,6 +30,26 @@ public class RedisFlashInventory implements FlashInventory {
     private String boughtKey(long itemId, long userId) { return "flash:bought:" + itemId + ":" + userId; }
     private String openKey(long itemId) { return "flash:open:" + itemId; }
 
+    static final String PENDING = "flash:unconfirmed";
+
+    private String marker(long item, long user, int num, long logId) {
+        return item + ":" + user + ":" + num + ":" + logId;
+    }
+
+    @Override
+    public long reserve(long item, long user, int num, int limit, long logId) {
+        Long result = redis.execute(grabScript,List.of(stockKey(item),boughtKey(item,user),openKey(item),PENDING),
+                String.valueOf(num),String.valueOf(limit),"1",marker(item,user,num,logId),
+                String.valueOf(System.currentTimeMillis()));
+        if (result == null) throw new IllegalStateException("预占结果未知");
+        return result;
+    }
+
+    @Override
+    public void confirmed(long item, long user, int num, long logId) {
+        redis.opsForZSet().remove(PENDING,marker(item,user,num,logId));
+    }
+
     @Override
     public long grab(long itemId, long userId, int num, int perLimit, boolean open) {
         Long res = redis.execute(grabScript,
@@ -46,8 +66,15 @@ public class RedisFlashInventory implements FlashInventory {
     }
 
     @Override
+    public void refundOnce(long itemId, long userId, int num, String reference) {
+        Long result = redis.execute(refundScript, List.of(stockKey(itemId), boughtKey(itemId, userId),
+                "flash:refunded:" + reference), String.valueOf(num));
+        if (result == null || result < 0) throw new IllegalStateException("库存预占记录缺失");
+    }
+
+    @Override
     public void warmup(long itemId, int available) {
-        redis.opsForValue().set(stockKey(itemId), String.valueOf(available));
+        redis.opsForValue().setIfAbsent(stockKey(itemId), String.valueOf(available));
         redis.opsForValue().set(openKey(itemId), "1");
     }
 

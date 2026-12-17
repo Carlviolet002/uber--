@@ -15,7 +15,7 @@ import java.util.Map;
 
 /**
  * 骑手派单通知消费者（仅 real 模式生效）。
- * q.order.rider 队列由 dispatch 服务声明并投递 rider.assigned 消息，
+ * order 与 dispatch 共同声明 q.order.rider，dispatch 负责绑定和投递 rider.assigned。
  * 这里只做 WS 推送通知，不修改订单状态。
  */
 @Slf4j

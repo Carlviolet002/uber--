@@ -88,9 +88,8 @@ public class FlashRateLimiter {
                     String.valueOf(System.currentTimeMillis()), "1");
             return Long.valueOf(1L).equals(result);
         } catch (Exception e) {
-            // Redis 异常时降级放行（限流是保护手段，不能因为限流组件故障阻断业务）
-            log.warn("[flash限流] Redis 异常，降级放行 key={} err={}", key, e.getMessage());
-            return true;
+            log.warn("[flash限流] Redis 异常，使用本地令牌桶 key={}", key);
+            return acquireLocal(key, capacity, rate);
         }
     }
 

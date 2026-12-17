@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 460" font-family="Segoe UI, Arial, 'Microsoft YaHei', sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="11" markerHeight="11" refX="8" refY="3.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L9,3.5 L0,7 Z" fill="#555"/>
+    </marker>
+    <style>
+      .node   { fill:#e8f0fe; stroke:#4285f4; stroke-width:2; }
+      .ok     { fill:#e6f4ea; stroke:#34a853; stroke-width:2; }
+      .bad    { fill:#fce8e6; stroke:#ea4335; stroke-width:2; }
+      .lbl    { font-size:14px; fill:#202124; text-anchor:middle; font-weight:600; }
+      .sub    { font-size:11px; fill:#5f6368; text-anchor:middle; }
+      .edge   { font-size:11px; fill:#444; }
+      .title  { font-size:18px; font-weight:700; fill:#202124; text-anchor:middle; }
+    </style>
+  </defs>
+
+  <text x="500" y="30" class="title">外卖订单状态机（11 态）</text>
+
+  <!-- ===== 主链路节点 (y=120, h=56, w=120) ===== -->
+  <!-- 1 待支付 -->
+  <rect class="node" x="20"  y="120" width="120" height="56" rx="10"/>
+  <text x="80"  y="145" class="lbl">1 待支付</text>
+  <text x="80"  y="162" class="sub">创建未付款</text>
+  <!-- 2 待接单 -->
+  <rect class="node" x="170" y="120" width="120" height="56" rx="10"/>
+  <text x="230" y="145" class="lbl">2 待接单</text>
+  <text x="230" y="162" class="sub">已支付</text>
+  <!-- 3 派单中 -->
+  <rect class="node" x="320" y="120" width="120" height="56" rx="10"/>
+  <text x="380" y="145" class="lbl">3 派单中</text>
+  <text x="380" y="162" class="sub">商家接单</text>
+  <!-- 9 备餐中 -->
+  <rect class="node" x="470" y="120" width="120" height="56" rx="10"/>
+  <text x="530" y="145" class="lbl">9 备餐中</text>
+  <text x="530" y="162" class="sub">未出餐</text>
+  <!-- 4 待取餐 -->
+  <rect class="node" x="620" y="120" width="120" height="56" rx="10"/>
+  <text x="680" y="145" class="lbl">4 待取餐</text>
+  <text x="680" y="162" class="sub">已出餐</text>
+  <!-- 5 配送中 -->
+  <rect class="node" x="770" y="120" width="120" height="56" rx="10"/>
+  <text x="830" y="145" class="lbl">5 配送中</text>
+  <text x="830" y="162" class="sub">骑手取餐</text>
+  <!-- 11 待确认 -->
+  <rect class="node" x="770" y="250" width="120" height="56" rx="10"/>
+  <text x="830" y="275" class="lbl">11 待确认</text>
+  <text x="830" y="292" class="sub">已送达</text>
+  <!-- 6 已完成 -->
+  <rect class="ok" x="770" y="380" width="120" height="56" rx="10"/>
+  <text x="830" y="405" class="lbl">6 已完成</text>
+  <text x="830" y="422" class="sub">确认收货</text>
+
+  <!-- 异常态 -->
+  <!-- 7 已取消 -->
+  <rect class="bad" x="20" y="300" width="120" height="56" rx="10"/>
+  <text x="80" y="325" class="lbl">7 已取消</text>
+  <text x="80" y="342" class="sub">支付超时</text>
+  <!-- 8 已退款 -->
+  <rect class="bad" x="320" y="300" width="120" height="56" rx="10"/>
+  <text x="380" y="325" class="lbl">8 已退款</text>
+  <text x="380" y="342" class="sub">取消/异常</text>
+
+  <!-- ===== 主链路箭头 ===== -->
+  <line x1="140" y1="148" x2="168" y2="148" stroke="#555" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="154" y="140" class="edge">支付</text>
+
+  <line x1="290" y1="148" x2="318" y2="148" stroke="#555" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="304" y="140" class="edge">接单</text>
+
+  <line x1="440" y1="148" x2="468" y2="148" stroke="#555" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="454" y="140" class="edge">出餐前</text>
+
+  <line x1="590" y1="148" x2="618" y2="148" stroke="#555" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="604" y="140" class="edge">出餐</text>
+
+  <line x1="740" y1="148" x2="768" y2="148" stroke="#555" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="754" y="140" class="edge">取餐</text>
+
+  <line x1="830" y1="176" x2="830" y2="248" stroke="#555" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="846" y="214" class="edge">送达</text>
+
+  <line x1="830" y1="306" x2="830" y2="378" stroke="#555" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="846" y="344" class="edge">确认收货</text>
+
+  <!-- 3 直达 4 (虚线, 直接出餐) -->
+  <path d="M380,176 C470,210 590,210 680,176" fill="none" stroke="#888" stroke-width="1.3" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+  <text x="525" y="205" class="edge">直接出餐</text>
+
+  <!-- ===== 异常分支箭头 ===== -->
+  <!-- 1 -> 7 支付超时 -->
+  <path d="M80,176 C80,240 80,260 80,298" fill="none" stroke="#ea4335" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="92" y="245" class="edge" fill="#ea4335">支付超时</text>
+
+  <!-- 2 -> 8 接单后取消 -->
+  <path d="M230,176 C230,250 320,270 360,298" fill="none" stroke="#ea4335" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="250" y="252" class="edge" fill="#ea4335">接单后取消</text>
+
+  <!-- 3 -> 8 派单取消 -->
+  <path d="M380,176 L380,298" fill="none" stroke="#ea4335" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="392" y="245" class="edge" fill="#ea4335">派单取消</text>
+
+  <!-- 4 -> 8 -->
+  <path d="M640,176 C600,250 470,270 440,298" fill="none" stroke="#ea4335" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="540" y="252" class="edge" fill="#ea4335">取消</text>
+
+  <!-- 5 -> 8 配送取消 -->
+  <path d="M770,176 C700,250 520,270 450,298" fill="none" stroke="#ea4335" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="600" y="252" class="edge" fill="#ea4335">配送取消</text>
+
+  <!-- 11 -> (only 6) 已在主链 -->
+</svg>

@@ -21,10 +21,24 @@ spring:
       port: ${MALL_REDIS_PORT:6379}
       password: ${MALL_REDIS_PASS:redispass}
   rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
     host: ${MALL_RABBIT_HOST:localhost}
     port: ${MALL_RABBIT_PORT:5672}
     username: ${MALL_RABBIT_USER:mall}
     password: ${MALL_RABBIT_PASS:mall@123}
+    # 消费者并发：这里是所有 @RabbitListener 的兜底默认值。
+    # 默认保持 1，因为 timeout/rider/dispatch/shop 几个队列有先后顺序语义，多线程消费会乱序；
+    # 需要高并发的队列由注解单独覆盖（秒杀落单见 mall.flash.consumer-concurrency）。
+    listener:
+      simple:
+        concurrency: ${MALL_RABBIT_CONCURRENCY:1}
+        max-concurrency: ${MALL_RABBIT_MAX_CONCURRENCY:1}
+        # 默认 prefetch=250 会让单消费者一次把 250 条拉进内存，落单慢时这些消息长期处于
+        # unacked 状态，进程一重启就全量重投。压到 20：既够喂饱流水线，又限制重投风暴。
+        prefetch: ${MALL_RABBIT_PREFETCH:20}
   cloud:
     nacos:
       discovery:
@@ -50,16 +64,26 @@ mall:
     confirm-timeout-hours: ${MALL_ORDER_CONFIRM_TIMEOUT_HOURS:2}
     # D6-B：true 走 RabbitMQ 延迟队列关单；删除此行或改 false 即回退 30s 扫描器
     mq-timeout: ${MALL_ORDER_MQ_TIMEOUT:true}
+    # Outbox 投递节拍。改前是 1000ms / 批 50 条（代码常量）≈ 45 条/s 投递能力，
+    # 而下单 1260/s 时每单产 1 条事件，产出速度是投递速度的 28 倍，压测 60s 能堆 7 万条。
+    outbox:
+      interval-ms: ${MALL_ORDER_OUTBOX_INTERVAL_MS:200}
+      batch-size: ${MALL_ORDER_OUTBOX_BATCH_SIZE:200}
   # 神抢手限流：压测时临时调大（启动参数 --mall.flash.rate-limit-user=xxx 或环境变量 MALL_FLASH_RATE_LIMIT_USER）
   # 单用户压测必须调大 rate-limit-user（默认5/s），否则 100 并发下 99% 请求被 429 限流
   flash:
     rate-limit-user: ${MALL_FLASH_RATE_LIMIT_USER:5}
     rate-limit-global: ${MALL_FLASH_RATE_LIMIT_GLOBAL:200}
+    # 秒杀落单消费者并发，格式「下限-上限」，容器按堆积在区间内伸缩。
+    # 单消费者 + 每笔 2 次跨服务 HTTP + 若干次 DB 往返，落单能力只有 20 出头/秒，
+    # 这是严格模式压测出现 status=pending(NOT_SETTLED) 的直接原因。
+    consumer-concurrency: ${MALL_FLASH_CONSUMER_CONCURRENCY:5-10}
   event:
+    confirm: ${MALL_EVENT_CONFIRM:true}
     exchange: ${MALL_EVENT_EXCHANGE:x.order}
     delayed-exchange: ${MALL_EVENT_DELAYED_EXCHANGE:x.order.delay}
 logging:
   console:
     encoding: UTF-8
   level:
-    com.carl.mall: info    
+    com.carl.mall: info

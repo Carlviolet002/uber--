@@ -33,8 +33,7 @@ public class SeedService {
             Long user1Id = insertUser("user1", "user123", "小明", CommonConstant.ROLE_USER);
             insertUser("shop1", "shop123", "张姐麻辣烫", CommonConstant.ROLE_SHOP);
             insertUser("rider1", "rider123", "骑手小王", CommonConstant.ROLE_RIDER);
-            log.info("[SeedService] 用户初始化完成：admin/admin123(ADMIN)、user1/user123(USER)、"
-                    + "shop1/shop123(SHOP)、rider1/rider123(RIDER)");
+            log.info("[SeedService] 四类演示用户初始化完成");
             if (user1Id != null) {
                 Address address = new Address();
                 address.setUserId(user1Id);

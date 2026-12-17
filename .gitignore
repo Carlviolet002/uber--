@@ -17,14 +17,32 @@ node_modules/
 nul
 temp.cmd
 
+# ===== 调试与本地临时产物（不入库）=====
+/$1
+/jar
+/login_tmp.json
+/token_tmp.txt
+/temp.java
+/tmp-port-probe.cmd
+/logs/
+/mall.zip
+/sim-output/
+*.pid
+
 # ===== 备份 =====
 *.bak
+mall/backup/
+config/nginx/temp/
+deploy/.env
+mall/scripts/__pycache__/
 # 文档归档前的全量备份（体积大、只用于回滚，不入库）
 .archive/
 
 # ===== AI 工具私有记忆 / 会话产物（不共享，避免多 agent 记忆打架）=====
 # 项目事实与决策统一放 docs/，红线放 AGENTS.md；以下目录只保存各工具自己的会话状态
-.workbuddy/
+# 用户要求：memory/ 作为项目知识资产一并入库，其余工具私有记忆继续忽略
+.workbuddy/*
+!.workbuddy/memory/
 .cursor/
 .claude/
 .qoder/
@@ -34,4 +52,14 @@ temp.cmd
 .DS_Store
 
 # ===== 压测脚本与报告产物（本地运行用，不入库）=====
-mall/scripts/
+mall/scripts/*
+!mall/scripts/trade_migration.py
+!mall/scripts/requirements-trade.txt
+!mall/scripts/check-simulation.mjs
+!mall/scripts/verify-all.mjs
+!mall/scripts/verify-idempotency.mjs
+!mall/scripts/verify-3roles.mjs
+!mall/scripts/smoke-real.mjs
+!mall/scripts/audit-topology.py
+mall/qa/test-results/
+mall/qa/playwright-report/

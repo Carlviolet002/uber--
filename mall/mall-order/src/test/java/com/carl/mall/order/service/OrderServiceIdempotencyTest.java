@@ -40,8 +40,9 @@ import static org.mockito.Mockito.*;
  * 「首次落库 / 重复 token 命中 / 订单号冲突重试耗尽」三条路径。</p>
  *
  * <p>注意：self 必须指回 service 本身（正常运行时是 Spring 自注入代理）。
- * writeStatusLogNewTx / enqueueOutboxNewTx 通过 self 调用，self 为 null 时会被
- * catch 掉只打 warn 日志，导致 outbox / 日志断言全部失效。</p>
+ * writeStatusLogNewTx 通过 self 调用（AFTER_COMMIT 模拟），self 为 null 时会被
+ * catch 掉只打 warn 日志，导致状态日志断言全部失效。outbox 登记已在 persistOrder
+ * 主事务内直接调用（t_outbox 与 t_order 同片后不再需要独立事务）。</p>
  */
 class OrderServiceIdempotencyTest {
 
@@ -114,13 +115,13 @@ class OrderServiceIdempotencyTest {
         assertEquals(key, cap.getValue().getUniqToken(), "幂等令牌应随订单落库（唯一约束的键）");
         assertEquals(OrderStatus.PENDING_PAY, cap.getValue().getStatus());
         assertNotNull(result.getOrderNo());
-        assertEquals(21, result.getOrderNo().length(), "订单号=14位时间戳+6位随机+1位基因");
+        assertEquals(21, result.getOrderNo().length(), "订单号=14位时间戳+0+5位随机+1位路由");
         assertEquals(1001L, result.getId());
         verify(orderDetailMapper).insertBatch(details);
         verify(orderStatusLogMapper).insert(any());
         verify(cacheService).set(eq(key), eq(result.getOrderNo()), eq(3600L));
-        verify(outboxService).enqueue(eq("order.created"), any(), eq(0L));
-        verify(outboxService, never()).enqueue(eq("order.timeout"), any(), anyLong());
+        verify(outboxService).enqueue(eq("order.created"), any(), eq(0L), eq(1L), eq(4), anyString());
+        verify(outboxService, never()).enqueue(eq("order.timeout"), any(), anyLong(), anyLong(), anyInt(), anyString());
     }
 
     @Test
@@ -142,7 +143,7 @@ class OrderServiceIdempotencyTest {
         verify(orderDetailMapper, never()).insertBatch(any());
         verify(orderStatusLogMapper, never()).insert(any());
         verify(cacheService, never()).set(anyString(), anyString(), anyLong());
-        verify(outboxService, never()).enqueue(anyString(), any(), anyLong());
+        verify(outboxService, never()).enqueue(anyString(), any(), anyLong(), anyLong(), anyInt(), anyString());
     }
 
     @Test
@@ -186,7 +187,7 @@ class OrderServiceIdempotencyTest {
         assertEquals("PICKUP", cap.getValue().getDeliveryType());
         assertEquals(0, BigDecimal.ZERO.compareTo(cap.getValue().getDeliveryFee()), "自提应免配送费");
         // 源头隔离：自提单不登记 order.created，派单池永远看不到它
-        verify(outboxService, never()).enqueue(eq("order.created"), any(), anyLong());
+        verify(outboxService, never()).enqueue(eq("order.created"), any(), anyLong(), anyLong(), anyInt(), anyString());
         assertNotNull(result.getOrderNo());
     }
 

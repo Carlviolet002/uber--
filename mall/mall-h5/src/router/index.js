@@ -1,11 +1,11 @@
 // 路由配置：三端合一（用户端 / 骑手端 / 管理端），通过 meta.roles 做角色控制
 import { createRouter, createWebHashHistory } from 'vue-router'
 // 用户端页面
-import UserShopDetail from '../views/user/ShopDetail.vue'
-import UserCart from '../views/user/Cart.vue'
-import UserCheckout from '../views/user/Checkout.vue'
-import UserOrderDetail from '../views/user/OrderDetail.vue'
-import UserAddresses from '../views/user/Addresses.vue'
+const UserShopDetail = () => import('../views/user/ShopDetail.vue')
+const UserCart = () => import('../views/user/Cart.vue')
+const UserCheckout = () => import('../views/user/Checkout.vue')
+const UserOrderDetail = () => import('../views/user/OrderDetail.vue')
+const UserAddresses = () => import('../views/user/Addresses.vue')
 // 用户端布局壳与 4 Tab 页面：懒加载
 const UserLayout = () => import('../views/user/UserLayout.vue')
 const UserHome = () => import('../views/user/Home.vue')
@@ -19,24 +19,24 @@ const UserFavorites = () => import('../views/user/Favorites.vue')
 const UserCouponManage = () => import('../views/user/CouponManage.vue')
 const UserService = () => import('../views/user/Service.vue')
 // 骑手端页面
-import RiderTasks from '../views/rider/Tasks.vue'
-import RiderTaskDetail from '../views/rider/TaskDetail.vue'
+const RiderTasks = () => import('../views/rider/Tasks.vue')
+const RiderTaskDetail = () => import('../views/rider/TaskDetail.vue')
 const RiderIncome = () => import('../views/rider/Income.vue')
 const RiderReport = () => import('../views/rider/Report.vue')
 // 管理端页面
-import AdminLayout from '../views/admin/Layout.vue'
-import AdminUsers from '../views/admin/Users.vue'
-import AdminShops from '../views/admin/Shops.vue'
-import AdminRiders from '../views/admin/Riders.vue'
-import AdminOrders from '../views/admin/Orders.vue'
-import AdminDispatch from '../views/admin/Dispatch.vue'
+const AdminLayout = () => import('../views/admin/Layout.vue')
+const AdminUsers = () => import('../views/admin/Users.vue')
+const AdminShops = () => import('../views/admin/Shops.vue')
+const AdminRiders = () => import('../views/admin/Riders.vue')
+const AdminOrders = () => import('../views/admin/Orders.vue')
+const AdminDispatch = () => import('../views/admin/Dispatch.vue')
 // 管理端 P1-17/18 与 P3 新页面：懒加载
 const AdminDashboard = () => import('../views/admin/DataDashboard.vue')
 const AdminReviewManage = () => import('../views/admin/ReviewManage.vue')
 const AdminSimulation = () => import('../views/admin/SimulationCompare.vue')
 const AdminFlash = () => import('../views/admin/FlashManage.vue')
 // 403 页面
-import Forbidden from '../views/Forbidden.vue'
+const Forbidden = () => import('../views/Forbidden.vue')
 // 门户页与商家端页面：懒加载（商家端由业务侧同步开发）
 const Portal = () => import('../views/portal/Portal.vue')
 const ShopLayout = () => import('../views/shop/ShopLayout.vue')
@@ -135,6 +135,7 @@ const routes = [
       { path: 'orders', component: AdminOrders, meta: { title: '订单监控' } },
       { path: 'reviews', component: AdminReviewManage, meta: { title: '评价管理' } },
       { path: 'dispatch', component: AdminDispatch, meta: { title: '派单管理' } },
+      { path: 'operations', component: () => import('../views/admin/Operations.vue'), meta: { title: '交易运行监控' } },
       { path: 'simulation', component: AdminSimulation, meta: { title: '策略仿真对比' } },
       { path: 'flash', component: AdminFlash, meta: { title: '神抢手管理' } }
     ]

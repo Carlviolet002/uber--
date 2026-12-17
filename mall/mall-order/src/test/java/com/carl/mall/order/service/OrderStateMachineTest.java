@@ -57,6 +57,7 @@ class OrderStateMachineTest {
     void illegalTransitionsShouldThrow() {
         int[][] illegal = {
                 {OrderStatus.PENDING_PAY, OrderStatus.DISPATCHING},   // 未支付不能直接派单
+                {OrderStatus.PENDING_ACCEPT, OrderStatus.CANCELLED}, // 已支付必须走退款
                 {OrderStatus.PENDING_ACCEPT, OrderStatus.DELIVERING}, // 跳过派单/出餐
                 {OrderStatus.COOKING, OrderStatus.DELIVERING},         // 备餐中不能直接配送
                 {OrderStatus.COMPLETED, OrderStatus.PENDING_PAY},      // 已完成不可逆向

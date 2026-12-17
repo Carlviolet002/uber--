@@ -237,6 +237,8 @@ public class HungarianBatchStrategy implements DispatchStrategy {
                     cd.setDistance(pickupDist[i][j]);
                     cd.setLoad(riders.get(j).getCurrentLoad());
                     // 代价归一化为得分（代价越小得分越高）
+                    cd.setFeasible(costReal[i][j] < INF);
+                    if (costReal[i][j] < INF) cd.setCost(costReal[i][j]);
                     cd.setScore(1.0 / (1.0 + costReal[i][j] / 1000.0));
                     cd.setSelected(assignedRider[i] == j);
                     candidates.add(cd);

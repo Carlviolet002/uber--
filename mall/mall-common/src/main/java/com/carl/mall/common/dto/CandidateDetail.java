@@ -12,5 +12,8 @@ public class CandidateDetail {
     private double distance;
     private int load;
     private double score;
+    /** 仅批量策略填充。不可派时 feasible=false。 */
+    private Double cost;
+    private Boolean feasible;
     private boolean selected;
 }

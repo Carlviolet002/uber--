@@ -85,9 +85,12 @@ public class ReviewService {
         review.setCreateTime(now);
         reviewMapper.insert(review);
 
-        order.setReviewed(1);
-        order.setUpdateTime(now);
-        orderMapper.updateById(order);
+        if (orderMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Order>()
+                .eq(Order::getId, order.getId()).eq(Order::getRouteSlot, order.getRouteSlot())
+                .eq(Order::getStatus, OrderStatus.COMPLETED).eq(Order::getReviewed, 0)
+                .set(Order::getReviewed, 1).set(Order::getUpdateTime, now)) != 1) {
+            throw new BizException("评价状态已变化");
+        }
         return review.getId();
     }
 

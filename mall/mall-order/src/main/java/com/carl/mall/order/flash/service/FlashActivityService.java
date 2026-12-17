@@ -56,6 +56,7 @@ public class FlashActivityService {
         activityMapper.updateById(a);
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public void open(Long id, Long adminId) {
         FlashActivity a = require(id, 1);
         a.setStatus(2);

@@ -1,0 +1,41 @@
+# Use with compose.yml + compose-apps.yml in a separate project. Compose 2.24.4+.
+x-single-env: &single-env
+  SPRING_PROFILES_ACTIVE: real,single
+  SPRING_DATASOURCE_URL: jdbc:mysql://single:3306/mall_db?serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+  MALL_MYSQL_URL: jdbc:mysql://single:3306/mall_db?serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+  SPRING_CLOUD_NACOS_DISCOVERY_GROUP: MALL_SINGLE_3309
+  SPRING_DATA_REDIS_DATABASE: 14
+  MALL_SHARDING_ENABLED: "false"
+x-single-ready: &single-ready
+  single: {condition: service_healthy}
+  rabbit: {condition: service_healthy}
+  redis: {condition: service_healthy}
+  nacos: {condition: service_healthy}
+services:
+  biz: {profiles: [shards]}
+  ds0: {profiles: [shards]}
+  ds1: {profiles: [shards]}
+  gateway:
+    environment: *single-env
+    depends_on: !override
+      <<: *single-ready
+  user:
+    environment: *single-env
+    depends_on: !override
+      <<: *single-ready
+  shop:
+    environment: *single-env
+    depends_on: !override
+      <<: *single-ready
+  order:
+    environment: *single-env
+    depends_on: !override
+      <<: *single-ready
+  dispatch:
+    environment: *single-env
+    depends_on: !override
+      <<: *single-ready
+  chat:
+    environment: *single-env
+    depends_on: !override
+      <<: *single-ready

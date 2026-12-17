@@ -11,8 +11,16 @@ public interface FlashInventory {
      */
     long grab(long itemId, long userId, int num, int perLimit, boolean open);
 
+    default long reserve(long item, long user, int num, int limit, long logId) {
+        return grab(item, user, num, limit, true);
+    }
+
+    default void confirmed(long item, long user, int num, long logId) {}
+
     /** 回补库存与限购计数 */
     void refund(long itemId, long userId, int num);
+
+    void refundOnce(long itemId, long userId, int num, String reference);
 
     /** 预热可用库存（开启活动时调用） */
     void warmup(long itemId, int available);

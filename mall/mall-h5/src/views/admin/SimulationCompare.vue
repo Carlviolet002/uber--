@@ -41,7 +41,7 @@
           </el-table-column>
         </el-table>
 
-        <el-divider>原始仿真明细</el-divider>
+        <el-divider>按策略和场景汇总</el-divider>
 
         <!-- 原始明细：不同骑手数 / lambda 组合 -->
         <el-table :data="rows" border stripe>
@@ -52,13 +52,24 @@
           </el-table-column>
           <el-table-column prop="riderCount" label="骑手数" width="90" />
           <el-table-column prop="lambda" label="到达率λ" width="90" />
-          <el-table-column prop="orderCount" label="订单数" width="90" />
+          <el-table-column prop="orderCount" label="订单数" width="130" />
           <el-table-column prop="avgDeliveryMin" label="平均配送(分)" width="120" />
           <el-table-column label="超时率" width="100">
             <template #default="{ row }">{{ (row.timeoutRate * 100).toFixed(1) }}%</template>
           </el-table-column>
           <el-table-column prop="emptyDistanceKm" label="空驶里程(km)" width="130" />
-          <el-table-column prop="avgDecisionMs" label="决策耗时(ms)" width="120" />
+          <el-table-column prop="avgDecisionMs" label="批次耗时(ms)" width="130" />
+          <template v-if="rows[0]?.seedRange">
+            <el-table-column prop="seedRange" label="种子范围" width="100"/>
+            <el-table-column prop="p95DeliveryMin" label="P95 配送(分)" width="130"/>
+            <el-table-column prop="avgWaitMin" label="等待(分)" width="110"/>
+            <el-table-column prop="loadStdDev" label="负载标准差" width="130"/>
+            <el-table-column prop="completedAt120" label="120 分钟内完成" width="150"/>
+            <el-table-column prop="peakQueue" label="峰值积压" width="110"/>
+            <el-table-column prop="drainMin" label="清空(分)" width="100"/>
+            <el-table-column prop="dropCount" label="队列溢出" width="100"/>
+            <el-table-column prop="remaining" label="未完成" width="100"/>
+          </template>
         </el-table>
       </template>
     </el-card>

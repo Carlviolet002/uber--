@@ -21,7 +21,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 import java.time.Duration;
 import java.util.Map;
@@ -46,8 +45,8 @@ public class FlashGrabService {
 
     @Autowired(required = false)
     private StringRedisTemplate redis;
-    @Autowired(required = false)
-    private RabbitTemplate rabbit;
+    @Autowired private org.springframework.transaction.support.TransactionTemplate transactions;
+    @Autowired private com.carl.mall.order.service.OutboxService outbox;
 
     public FlashGrabService(FlashInventory inventory,
                            FlashItemMapper itemMapper,
@@ -86,6 +85,9 @@ public class FlashGrabService {
         if (act == null || act.getStatus() != 2 || act.getDeleted() == 1) {
             throw new BizException("活动未开始或已结束");
         }
+        if (req.getIdempotentKey() == null || req.getIdempotentKey().isBlank() || req.getIdempotentKey().length() > 64) {
+            throw new BizException("抢购幂等键长度应为 1 到 64 个字符");
+        }
         int perLimit = item.getPerLimit() == null ? props.getPerLimitDefault() : item.getPerLimit();
         int num = req.getNum() == null ? 1 : req.getNum();
 
@@ -97,19 +99,6 @@ public class FlashGrabService {
                     remaining == null ? null : remaining.intValue());
         }
 
-        // Lua 原子扣减
-        long remaining = inventory.grab(itemId, userId, num, perLimit, true);
-        if (remaining < 0) {
-            releaseDedup(userId, req.getIdempotentKey());
-            if (remaining == -3) {
-                throw new BizException("活动未开启");
-            } else if (remaining == -2) {
-                throw new BizException("超过限购数量");
-            } else {
-                throw new BizException("手慢了，已抢光");
-            }
-        }
-
         // 落库去重流水
         FlashGrabLog log = new FlashGrabLog();
         log.setUserId(userId);
@@ -117,17 +106,8 @@ public class FlashGrabService {
         log.setItemId(itemId);
         log.setNum(num);
         log.setStatus(0);
-        try {
-            grabLogMapper.insert(log);
-        } catch (DuplicateKeyException e) {
-            // 并发同键，已受理
-        }
-
-        // 推送库存变化（实时）
-        push.pushStock(itemId, remaining);
-
-        // 异步落单（MQ or 同步）
         FlashGrabEvent event = new FlashGrabEvent();
+        event.setTraceId(org.slf4j.MDC.get("tradeTrace"));
         event.setUserId(userId);
         event.setItemId(itemId);
         event.setActivityId(item.getActivityId());
@@ -136,14 +116,39 @@ public class FlashGrabService {
         event.setFlashPrice(item.getFlashPrice());
         event.setNum(num);
         event.setIdempotentKey(req.getIdempotentKey());
-        if (mockEnabled) {
-            processor.process(event);
-        } else if (rabbit != null) {
-            rabbit.convertAndSend(FlashRabbitConfig.EXCHANGE, FlashRabbitConfig.ROUTING, event);
-        } else {
-            processor.process(event);
+        long remaining;
+        try {
+            if (!mockEnabled) {
+                String key = "flash:bought:" + itemId + ":" + userId;
+                if (Boolean.FALSE.equals(redis.hasKey(key))) {
+                    Long used = grabLogMapper.userQuantity(itemId,userId);
+                    redis.opsForValue().setIfAbsent(key, String.valueOf(used == null ? 0L : used));
+                }
+            }
+            remaining = transactions.execute(tx -> {
+                // 先锁住用户幂等键，恢复任务可通过同一行的锁定读判定提交结果。
+                grabLogMapper.insert(log);
+                long left = inventory.reserve(itemId,userId,num,perLimit,log.getId());
+                if (left < 0) throw new BizException(left == -3 ? "活动未开启" :
+                        left == -2 ? "超过限购数量" : "手慢了，已抢光");
+                if (!mockEnabled) {
+                    outbox.enqueue(FlashRabbitConfig.ROUTING, event, 0L, userId,
+                            com.carl.mall.order.sharding.TradeRoute.slot(userId, true), null);
+                }
+                return left;
+            });
+        } catch (DuplicateKeyException duplicate) {
+            if (queryResult(userId,req.getIdempotentKey()) == null) throw duplicate;
+            return new GrabResult(true, "已受理", itemId, null);
+        } catch (RuntimeException failure) {
+            releaseDedup(userId,req.getIdempotentKey());
+            throw failure;
         }
-
+        try { inventory.confirmed(itemId,userId,num,log.getId()); }
+        catch (RuntimeException ignored) { logPending(log.getId()); }
+        if (mockEnabled) processor.process(event);
+        try { push.pushStock(itemId, remaining); }
+        catch (RuntimeException ignored) { /* 结果查询仍可用 */ }
         return new GrabResult(true, "抢购受理中", itemId, (int) remaining);
     }
 
@@ -161,9 +166,9 @@ public class FlashGrabService {
         if (log.getStatus() == 1) {
             r.setStatus("success");
             r.setOrderNo(log.getOrderNo());
-        } else if (log.getStatus() == 2) {
+        } else if (log.getStatus() == 2 || log.getStatus() == 3) {
             r.setStatus("fail");
-            r.setMessage("抢购失败，请重试");
+            r.setMessage(log.getStatus() == 3 ? "订单已撤销" : "抢购失败，请重试");
         } else {
             r.setStatus("pending");
         }
@@ -181,6 +186,10 @@ public class FlashGrabService {
         Boolean ok = redis.opsForValue().setIfAbsent(dedupKey, "1",
                 Duration.ofMinutes(props.getGrabLogTtlMinutes()));
         return Boolean.TRUE.equals(ok);
+    }
+
+    private void logPending(Long id) {
+        log.warn("预占已提交，等待清理确认标记 id={}",id);
     }
 
     private void releaseDedup(Long userId, String key) {

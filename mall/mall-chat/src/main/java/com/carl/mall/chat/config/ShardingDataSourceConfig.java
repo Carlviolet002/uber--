@@ -55,8 +55,8 @@ public class ShardingDataSourceConfig {
     @Primary
     public DataSource shardingDataSource() throws SQLException {
         Map<String, DataSource> dataSources = Map.of(
-                "ds0", buildDataSource("ds0", "MALL_CHAT_DS0", 3306),
-                "ds1", buildDataSource("ds1", "MALL_CHAT_DS1", 3307));
+                "ds0", buildDataSource("ds0", "MALL_CHAT_DS0", 3307),
+                "ds1", buildDataSource("ds1", "MALL_CHAT_DS1", 3308));
 
         ShardingRuleConfiguration sharding = new ShardingRuleConfiguration();
 

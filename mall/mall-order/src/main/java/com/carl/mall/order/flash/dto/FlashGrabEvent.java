@@ -10,6 +10,7 @@ import java.math.BigDecimal;
  */
 @Data
 public class FlashGrabEvent implements Serializable {
+    private String traceId;
     private Long userId;
     private Long itemId;
     private Long activityId;

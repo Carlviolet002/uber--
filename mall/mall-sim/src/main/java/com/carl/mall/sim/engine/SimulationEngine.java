@@ -81,55 +81,76 @@ public class SimulationEngine {
 
     private static final List<String> STRATEGIES = List.of("A", "B", "C");
     private static final int[] RIDER_COUNTS = {5, 10, 20};
-    private static final double[] LAMBDAS = {2.0, 4.0};
+    private static final double[] LAMBDAS = {2.0, 4.0, 6.0, 8.0};
     private static final String[] CSV_HEADER = {
             "strategy", "riderCount", "lambda", "orderCount", "completed",
-            "avgDeliveryMin", "timeoutRate", "emptyDistanceKm", "avgDecisionMs"
+            "avgDeliveryMin", "timeoutRate", "emptyDistanceKm", "avgDecisionMs", "seedRange", "p95DeliveryMin", "p95DecisionMs", "avgWaitMin", "loadStdDev",
+            "peakQueue", "completedAt120", "drainMin", "dropCount", "completionRate", "emptyPerOrderKm", "ordersPerMin", "remaining"
     };
 
     private final NearestStrategy nearestStrategy;
     private final GeoNearestStrategy geoNearestStrategy;
     private final HungarianBatchStrategy hungarianBatchStrategy;
-    private final GeoIndex geoIndex;
 
     public SimulationEngine(NearestStrategy nearestStrategy,
                             GeoNearestStrategy geoNearestStrategy,
-                            HungarianBatchStrategy hungarianBatchStrategy,
-                            GeoIndex geoIndex) {
+                            HungarianBatchStrategy hungarianBatchStrategy) {
         this.nearestStrategy = nearestStrategy;
         this.geoNearestStrategy = geoNearestStrategy;
         this.hungarianBatchStrategy = hungarianBatchStrategy;
-        this.geoIndex = geoIndex;
     }
 
-    /** 跑完 3×3×2=18 组配置，输出 CSV 并打印汇总表 */
+    /** 跑完 3×3×4=36 组配置，输出 CSV 并打印汇总表 */
     public void run() {
         List<String[]> rows = new ArrayList<>();
         rows.add(CSV_HEADER);
-        int configIndex = 0;
+        List<String[]> raw = new ArrayList<>();
+        String[] rawHeader = CSV_HEADER.clone();
+        rawHeader[9] = "seed";
+        raw.add(rawHeader);
+        List<String[]> stats = new ArrayList<>();
+        stats.add("strategy,riderCount,lambda,metric,n,mean,sd,ciLow,ciHigh".split(","));
         for (String strategyName : STRATEGIES) {
             for (int riderCount : RIDER_COUNTS) {
                 for (double lambda : LAMBDAS) {
-                    // 每种配置固定种子（42 + 序号），保证实验可复现
-                    long seed = 42L + configIndex++;
-                    rows.add(simulate(strategyName, riderCount, lambda, seed));
+                    List<String[]> batch = new ArrayList<>();
+                    for (int run = 0; run < 30; run++) {
+                        batch.add(simulate(strategyName, riderCount, lambda, 42L + run));
+                    }
+                    raw.addAll(batch);
+                    String[] mean = java.util.Arrays.copyOf(batch.get(0), CSV_HEADER.length);
+                    for (int col = 3; col < raw.get(0).length; col++) {
+                        if (col == 9) { mean[col] = "42-71"; continue; }
+                        int index = col;
+                        double[] values = batch.stream().mapToDouble(r -> Double.parseDouble(r[index])).toArray();
+                        double avg = java.util.Arrays.stream(values).average().orElseThrow();
+                        double sd = Math.sqrt(java.util.Arrays.stream(values).map(v -> (v-avg)*(v-avg)).sum()/29);
+                        double margin = 2.04523 * sd / Math.sqrt(30);
+                        stats.add(new String[]{strategyName, mean[1], mean[2], raw.get(0)[index], "30",
+                                fmt(avg), fmt(sd), fmt(avg-margin), fmt(avg+margin)});
+                        if (index < mean.length) mean[index] = fmt(avg);
+                    }
+                    rows.add(mean);
                 }
             }
         }
-        writeCsv(rows);
+        writeCsv(raw, "sim-runs.csv");
+        writeCsv(stats, "sim-stats.csv");
+        writeCsv(rows, "sim-result.csv");
         printTable(rows);
     }
 
     /** 单组配置仿真，返回一行 CSV 数据 */
-    private String[] simulate(String strategyName, int riderCount, double lambda, long seed) {
+    String[] simulate(String strategyName, int riderCount, double lambda, long seed) {
+        Random initial = new Random(seed ^ 0x5eedL);
         Random rnd = new Random(seed);
         DispatchStrategy strategy = resolve(strategyName);
 
         // 骑手初始随机分布（同一 Random(seed) 派生，保证不同策略下骑手初始条件一致）
         Map<Long, SimRider> riders = new LinkedHashMap<>();
         for (int i = 1; i <= riderCount; i++) {
-            double lng = REGION_CENTER_LNG + (rnd.nextDouble() * 2 - 1) * REGION_HALF_DEGREE;
-            double lat = REGION_CENTER_LAT + (rnd.nextDouble() * 2 - 1) * REGION_HALF_DEGREE;
+            double lng = REGION_CENTER_LNG + (initial.nextDouble() * 2 - 1) * REGION_HALF_DEGREE;
+            double lat = REGION_CENTER_LAT + (initial.nextDouble() * 2 - 1) * REGION_HALF_DEGREE;
             riders.put((long) i, new SimRider(lng, lat));
         }
 
@@ -140,10 +161,13 @@ public class SimulationEngine {
         int timeout = 0;
         double totalDeliveryMin = 0;
         double emptyDistanceMeters = 0;
-        long totalDecisionMs = 0;
+        double totalDecisionMs = 0, waiting = 0;
+        List<Double> durations = new ArrayList<>(), timings = new ArrayList<>();
+        int peak = 0, atEnd = 0, drain = 0, drops = 0, assigned = 0;
+        GeoIndex geoIndex = new com.carl.mall.common.geo.MockGeoIndex();
         int decisionSamples = 0;
 
-        for (int t = 0; t < TOTAL_MINUTES; t++) {
+        for (int t = 0; t <= TOTAL_MINUTES + 1440; t++) {
             // ---- 1) 结算本分钟到期的在途订单：负载清零 + 位置更新为最后一个订单目的地 ----
             for (SimRider rider : riders.values()) {
                 double lastDestLng = 0, lastDestLat = 0;
@@ -159,6 +183,7 @@ public class SimulationEngine {
                             lastDestLat = d.destLat;
                         }
                         double duration = d.completeMin - d.order.createMin; // 创建→完成（含排队）
+                        durations.add(duration);
                         totalDeliveryMin += duration;
                         completed++;
                         if (duration > PROMISE_MINUTES) {
@@ -174,7 +199,12 @@ public class SimulationEngine {
             }
 
             // ---- 2) 生成 k ~ Poisson(lambda) 个新订单（Knuth 算法） ----
-            int k = poisson(rnd, lambda);
+            if (t == TOTAL_MINUTES) atEnd = completed;
+            if (t >= TOTAL_MINUTES) {
+                drain = t - TOTAL_MINUTES;
+                if (pending.isEmpty() && completed + drops == created) break;
+            }
+            int k = t < TOTAL_MINUTES ? poisson(rnd, lambda) : 0;
             for (int i = 0; i < k; i++) {
                 int shopIdx = rnd.nextInt(SHOPS.length);
                 double shopLng = SHOPS[shopIdx][0];
@@ -191,6 +221,7 @@ public class SimulationEngine {
                 task.setCreatedAt(t);
                 created++;
                 if (pending.size() >= PENDING_CAP) {
+                    drops++;
                     // 队列已满：该单视为长时间积压 → 超时且不可能在仿真窗口内完成
                     timeout++;
                 } else {
@@ -199,6 +230,7 @@ public class SimulationEngine {
             }
 
             // ---- 3) 每分钟一次批次派单：未指派订单 + 骑手当前快照 → 策略 ----
+            peak = Math.max(peak, pending.size());
             if (!pending.isEmpty()) {
                 List<OrderTask> tasks = new ArrayList<>(pending.size());
                 for (SimOrder so : pending) {
@@ -215,20 +247,19 @@ public class SimulationEngine {
                                 st.getLng(), st.getLat(), String.valueOf(st.getRiderId()));
                     }
                 }
+                long start = System.nanoTime();
                 List<AssignResult> results = strategy.assign(tasks, states, geoIndex);
-
-                // 决策耗时采样（策略内部已实测填入 decisionTimeMs）
-                for (AssignResult res : results) {
-                    totalDecisionMs += res.getDecisionTimeMs();
-                    decisionSamples++;
-                }
+                double elapsed = (System.nanoTime() - start) / 1_000_000.0;
+                timings.add(elapsed);
+                totalDecisionMs += elapsed;
+                decisionSamples++;
 
                 // 处理指派结果：成功 → 负载+1、记录完成时间与空驶距离；失败 → 留下批重试
                 Deque<SimOrder> stillPending = new ArrayDeque<>();
-                int idx = 0;
+                Map<String, AssignResult> byNo = new LinkedHashMap<>();
+                for (AssignResult result : results) byNo.put(result.getOrderNo(), result);
                 for (SimOrder so : pending) {
-                    AssignResult res = idx < results.size() ? results.get(idx) : null;
-                    idx++;
+                    AssignResult res = byNo.get(so.task.getOrderNo());
                     boolean taken = false;
                     if (res != null && res.assigned()) {
                         SimRider rider = riders.get(res.getRiderId());
@@ -244,6 +275,8 @@ public class SimulationEngine {
                                     task.getAddressLng(), task.getAddressLat()));
                             rider.load++;
                             rider.acceptCount++;
+                            waiting += t - so.createMin;
+                            assigned++;
                             emptyDistanceMeters += pickupDist; // 骑手接单位置→商家 = 空驶
                             taken = true;
                         }
@@ -256,20 +289,14 @@ public class SimulationEngine {
             }
         }
 
-        // ---- 指标汇总 ----
-        // 仿真结束时仍在队列/在途、且创建已超 30min 的订单：计入超时（避免只统计已完成而低估）
-        for (SimOrder so : pending) {
-            if (TOTAL_MINUTES - so.createMin > PROMISE_MINUTES) {
-                timeout++;
-            }
+        int remaining = pending.size() + riders.values().stream().mapToInt(r -> r.inTransit.size()).sum();
+        if (created != completed + drops + remaining) {
+            throw new IllegalStateException("派单守恒检查失败，存在丢单或重复指派");
         }
-        for (SimRider rider : riders.values()) {
-            for (SimDelivery d : rider.inTransit) {
-                if (TOTAL_MINUTES - d.order.createMin > PROMISE_MINUTES && d.completeMin > TOTAL_MINUTES) {
-                    timeout++;
-                }
-            }
-        }
+        timeout += remaining;
+        double loadMean = (double) assigned / riderCount;
+        double spread = Math.sqrt(riders.values().stream()
+                .mapToDouble(r -> Math.pow(r.acceptCount - loadMean, 2)).average().orElse(0));
         double avgDeliveryMin = completed > 0 ? totalDeliveryMin / completed : 0;
         // 口径：超时订单 / 全部创建订单（含积压未完成），更贴近真实"准时率"考核
         double timeoutRate = created > 0 ? (double) timeout / created : 0;
@@ -289,7 +316,11 @@ public class SimulationEngine {
                 fmt(avgDeliveryMin),
                 fmt(timeoutRate),
                 fmt(emptyKm),
-                fmt(avgDecisionMs)
+                fmt(avgDecisionMs), Long.toString(seed), fmt(p95(durations)), fmt(p95(timings)),
+                fmt(waiting / Math.max(1, assigned)), fmt(spread), Integer.toString(peak),
+                Integer.toString(atEnd), Integer.toString(drain), Integer.toString(drops),
+                fmt((double) completed / Math.max(1, created)), fmt(emptyKm / Math.max(1, assigned)),
+                fmt((double) atEnd / TOTAL_MINUTES), Integer.toString(remaining)
         };
     }
 
@@ -314,13 +345,13 @@ public class SimulationEngine {
         return k - 1;
     }
 
-    /** 结果写 ./sim-output/sim-result.csv（覆盖写：表头 + 18 行） */
-    private void writeCsv(List<String[]> rows) {
+    /** 结果写 ./sim-output/sim-result.csv（覆盖写：表头 + 36 行） */
+    private void writeCsv(List<String[]> rows, String name) {
         File dir = new File("sim-output");
         if (!dir.exists() && !dir.mkdirs()) {
             log.warn("[SIM] 输出目录创建失败: {}", dir.getAbsolutePath());
         }
-        File file = new File(dir, "sim-result.csv");
+        File file = new File(dir, name);
         try (PrintWriter writer = new PrintWriter(
                 new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
             for (String[] row : rows) {
@@ -337,7 +368,7 @@ public class SimulationEngine {
     private void printTable(List<String[]> rows) {
         String format = "%-8s %-10s %-6s %-10s %-10s %-13s %-11s %-14s %-13s%n";
         System.out.println();
-        System.out.println("==================== 派单策略仿真结果汇总（18 组配置） ====================");
+        System.out.println("==================== 派单策略仿真结果汇总（36 组配置） ====================");
         System.out.printf(format, (Object[]) CSV_HEADER);
         for (int i = 1; i < rows.size(); i++) {
             System.out.printf(format, (Object[]) rows.get(i));
@@ -347,8 +378,13 @@ public class SimulationEngine {
         System.out.println("      emptyDistanceKm=总空驶距离; avgDecisionMs=每次派单实测决策耗时均值。");
     }
 
+    private static double p95(List<Double> values) {
+        values.sort(Double::compare);
+        return values.isEmpty() ? 0 : values.get((int)Math.ceil(values.size() * .95) - 1);
+    }
+
     private static String fmt(double v) {
-        return String.format(Locale.ROOT, "%.2f", v);
+        return String.format(Locale.ROOT, "%.6f", v);
     }
 
     // ==================== 内部数据结构 ====================

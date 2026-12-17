@@ -17,7 +17,7 @@ public class MockFlashInventory implements FlashInventory {
     private final ConcurrentHashMap<String, Integer> bought = new ConcurrentHashMap<>();
 
     @Override
-    public long grab(long itemId, long userId, int num, int perLimit, boolean openFlag) {
+    public synchronized long grab(long itemId, long userId, int num, int perLimit, boolean openFlag) {
         if (!openFlag) {
             return -3;
         }
@@ -34,15 +34,22 @@ public class MockFlashInventory implements FlashInventory {
         return s - num;
     }
 
+    private final java.util.Set<String> refunded = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     @Override
-    public void refund(long itemId, long userId, int num) {
+    public synchronized void refundOnce(long itemId, long userId, int num, String reference) {
+        if (refunded.add(reference)) refund(itemId, userId, num);
+    }
+
+    @Override
+    public synchronized void refund(long itemId, long userId, int num) {
         stock.merge(itemId, num, Integer::sum);
         bought.merge(itemId + ":" + userId, -num, (a, b) -> Math.max(0, a + b));
     }
 
     @Override
     public void warmup(long itemId, int available) {
-        stock.put(itemId, available);
+        stock.putIfAbsent(itemId, available);
         open.put(itemId, true);
     }
 

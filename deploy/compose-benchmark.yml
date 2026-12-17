@@ -1,0 +1,44 @@
+name: mall-benchmark
+x-mysql: &mysql
+  image: ${MALL_MYSQL_IMAGE:-mysql:8.0}
+  environment:
+    MYSQL_DATABASE: mall_db
+    MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set in private env}
+    MYSQL_USER: ${MALL_MYSQL_USER:?required}
+    MYSQL_PASSWORD: ${MALL_MYSQL_PASS:?required}
+    TZ: Asia/Shanghai
+  healthcheck:
+    test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+    interval: 10s
+    timeout: 4s
+    retries: 20
+services:
+  ds0:
+    <<: *mysql
+    cpus: "1.0"
+    mem_limit: 1g
+    ports: ["127.0.0.1:3307:3306"]
+    volumes:
+      - ds0:/var/lib/mysql
+      - ../mall/sql/018_flash_trade.sql:/docker-entrypoint-initdb.d/018.sql:ro
+  ds1:
+    <<: *mysql
+    cpus: "1.0"
+    mem_limit: 1g
+    ports: ["127.0.0.1:3308:3306"]
+    volumes:
+      - ds1:/var/lib/mysql
+      - ../mall/sql/018_flash_trade.sql:/docker-entrypoint-initdb.d/018.sql:ro
+  single:
+    <<: *mysql
+    cpus: "2.0"
+    mem_limit: 2g
+    ports: ["127.0.0.1:3309:3306"]
+    volumes:
+      - single:/var/lib/mysql
+      - ./biz-init.sql:/docker-entrypoint-initdb.d/001.sql:ro
+      - ../mall/sql/021_single_flash_trade.sql:/docker-entrypoint-initdb.d/021.sql:ro
+volumes:
+  ds0: {}
+  ds1: {}
+  single: {}

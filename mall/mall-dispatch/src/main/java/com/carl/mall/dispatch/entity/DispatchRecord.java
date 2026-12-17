@@ -15,8 +15,10 @@ import java.time.LocalDateTime;
 public class DispatchRecord {
 
     @TableId(type = IdType.AUTO)
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
     private Long id;
 
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
     private Long orderId;
 
     /** 批次号，形如 B{millis} */
@@ -26,6 +28,7 @@ public class DispatchRecord {
     private String strategy;
 
     /** 指派骑手，未指派为 null */
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
     private Long riderId;
 
     /** 候选骑手数 */

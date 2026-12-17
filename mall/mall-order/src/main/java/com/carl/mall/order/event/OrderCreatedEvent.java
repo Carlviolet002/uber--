@@ -14,6 +14,8 @@ import java.io.Serializable;
  *
  * <p>修复：辅助动作改由 {@link OrderCreatedAfterCommitListener} 在 AFTER_COMMIT 阶段执行，
  * 此时主事务已提交、连接已归还，新事务不再与主事务竞争连接。
+ * 2026-12-11 再演进：outbox 登记挪回 persistOrder 主事务（t_outbox 与 t_order 同基因分片，
+ * 单连接原子写两表，不再借第二个连接）；本事件现仅承载 AFTER_COMMIT 状态日志所需字段。
  */
 @Data
 public class OrderCreatedEvent implements Serializable {

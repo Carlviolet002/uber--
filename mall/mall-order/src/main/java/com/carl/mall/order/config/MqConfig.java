@@ -15,6 +15,11 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 @ConditionalOnProperty(name = "mall.mock.enabled", havingValue = "false")
 public class MqConfig {
+    @Bean
+    public Queue orderRiderQueue() {
+        return new Queue("q.order.rider");
+    }
+
 
 
     public static final String EXCHANGE_ORDER = "x.order";

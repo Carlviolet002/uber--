@@ -96,12 +96,13 @@ export function connectChat(args) {
   connKey = key
   emit('connecting')
 
-  client = new Client({
+  const active = new Client({
     brokerURL: urlOf({ ...args, token }),
     heartbeatIncoming: 10000,
     heartbeatOutgoing: 10000,
     reconnectDelay: 0, // 自行管理指数退避重连，避免与内置重连竞争
     onConnect: () => {
+      if (client !== active) return
       retry = 0
       emit('connected')
       if (!errorSubscribed) {
@@ -120,15 +121,19 @@ export function connectChat(args) {
       }
     },
     onWebSocketClose: () => {
+      if (client !== active) return
+      clearSubs()
       emit('disconnected')
       scheduleReconnect()
     },
     onStompError: (frame) => {
+      if (client !== active) return
       emit('error')
       if (errorCb) errorCb(frame.headers?.message || '连接异常')
     },
-    onWebSocketError: () => emit('error')
+    onWebSocketError: () => { if (client === active) emit('error') }
   })
+  client = active
   client.activate()
 }
 

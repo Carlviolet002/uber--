@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>答辩速查卡 A4</title>
+<style>
+  @page { size: A4 portrait; margin: 8mm; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: "Microsoft YaHei", "SimSun", sans-serif;
+    font-size: 10.5px;
+    line-height: 1.35;
+    color: #1a1a1a;
+    width: 194mm;
+    margin: 0 auto;
+    padding: 4mm;
+  }
+  .hdr { border-bottom: 2px solid #1F4E79; padding-bottom: 4px; margin-bottom: 6px; }
+  .hdr h1 { font-size: 17px; color: #1F4E79; font-weight: 700; }
+  .hdr .sub { font-size: 10px; color: #555; margin-top: 2px; }
+  .tone { background: #eef4fb; border-left: 3px solid #1F4E79; padding: 4px 8px; margin-bottom: 7px; font-size: 10.5px; }
+  .tone b { color: #1F4E79; }
+  .sec { margin-bottom: 7px; }
+  .sec-h { font-size: 12px; font-weight: 700; padding: 3px 7px; border-radius: 3px; margin-bottom: 3px; color: #fff; }
+  .adv { background: #2E74B5; }
+  .inn { background: #3B6D11; }
+  .weak { background: #BA7517; }
+  .strat { background: #534AB7; }
+  .row { display: flex; gap: 6px; padding: 2px 4px; border-bottom: 1px dotted #ccc; }
+  .row:nth-child(even) { background: #fafafa; }
+  .k { width: 96px; flex-shrink: 0; font-weight: 700; color: #222; }
+  .v { flex: 1; color: #444; }
+  .v em { font-style: normal; color: #A32D2D; }
+  .note { font-size: 9.5px; color: #666; margin-top: 2px; padding-left: 4px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  .redline { background: #FCEBEB; border: 1px solid #A32D2D; border-radius: 3px; padding: 4px 8px; margin-top: 4px; }
+  .redline b { color: #791F1F; }
+  .footer { margin-top: 6px; text-align: center; font-size: 9px; color: #888; border-top: 1px solid #ddd; padding-top: 3px; }
+  @media print { body { padding: 0; } .footer { display: none; } }
+</style>
+</head>
+<body>
+
+<div class="hdr">
+  <h1>答辩速查卡 · 外卖微服务平台</h1>
+  <div class="sub">课题：基于微服务架构的外卖配送平台设计与实现　|　工程型毕设</div>
+</div>
+
+<div class="tone">
+  <b>定调：</b>强在业务完整性与高并发工程实践，弱在分布式基建与性能验证。说「工程实践落地」，别说「理论创新 / 首次提出」。
+</div>
+
+<div class="sec">
+  <div class="sec-h adv">六大优势（主讲）</div>
+  <div class="row"><span class="k">1 业务完整性</span><span class="v">6 微服务 + 五端 47 页面 + 订单 10 态状态机，完整闭环而非功能演示</span></div>
+  <div class="row"><span class="k">2 秒杀生产级</span><span class="v">Lua 原子扣减 + MQ 异步落单 + 对账 + 双重幂等，杜绝超卖</span></div>
+  <div class="row"><span class="k">3 可靠性体系</span><span class="v">Outbox 事务消息 + 六类幂等（缓存前置 / 唯一键兜底 / 状态机 CAS）</span></div>
+  <div class="row"><span class="k">4 服务治理</span><span class="v">Nacos 发现 + 失败回退、Resilience4j 超时重试熔断、配置外部化、Prometheus</span></div>
+  <div class="row"><span class="k">5 实时通信</span><span class="v">WebSocket 一单一群三方会话，sender_role 防 ID 撞号，未读游标独立</span></div>
+  <div class="row"><span class="k">6 双模 + 测试</span><span class="v">mock/real 切换；35 单测 + 35 端到端全绿；JMeter 梯度压测</span></div>
+</div>
+
+<div class="sec">
+  <div class="sec-h inn">四个创新点（讲「落地」，别讲「首次」）</div>
+  <div class="row"><span class="k">① 派单三策略</span><span class="v">最近邻 → GEO 加权 → 匈牙利批量，18 组仿真量化对比，让选型有数据依据</span></div>
+  <div class="row"><span class="k">② 秒杀全链路</span><span class="v">原子扣减 + 幂等 + 异步落单 + 推送 + 对账串成完整方案</span></div>
+  <div class="row"><span class="k">③ 幂等体系化</span><span class="v">三手法覆盖六场景，不是个别接口打补丁</span></div>
+  <div class="row"><span class="k">④ 双模架构</span><span class="v">同一套代码切换内存 / 真实中间件，开发演示两不误</span></div>
+</div>
+
+<div class="sec">
+  <div class="sec-h weak">六个不足（主动说，包装成「边界 / 规划」）</div>
+  <div class="grid2">
+    <div>
+      <div class="row"><span class="k">负载内存态</span><span class="v">重启清零，多实例需外置 Redis</span></div>
+      <div class="row"><span class="k">无追踪/分库</span><span class="v">工程化基建，列入后续规划</span></div>
+      <div class="row"><span class="k">秒杀压测失真</span><span class="v">单用户限购致 TPS 虚高，核对 DB+Redis 定位，反证限购生效</span></div>
+    </div>
+    <div>
+      <div class="row"><span class="k">聊天多实例</span><span class="v">fan-out 预留开关，默认关</span></div>
+      <div class="row"><span class="k">限流未引用</span><span class="v">参数已外部化，生产需补网关配置</span></div>
+      <div class="row"><span class="k">前端 chunk 大</span><span class="v">1.41MB，仅警告，可按需引入优化</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="sec">
+  <div class="sec-h strat">讲述策略 + 红线</div>
+  <div class="row"><span class="k">主讲</span><span class="v">完整性 → 秒杀/幂等 → Outbox（技术深度最强）</span></div>
+  <div class="row"><span class="k">少讲</span><span class="v">派单算法一句带过；前端展示即可不讲代码</span></div>
+  <div class="row"><span class="k">不足</span><span class="v">只说 2-3 个最明显的，每个配「后续规划」</span></div>
+  <div class="redline"><b>千万别说：</b>「网上抄的 / 跟着视频做的」「不知道为什么这么写」「时间不够所以没做」—— 后者改成「明确列入后续规划」。</div>
+</div>
+
+<div class="footer">打印：Ctrl+P → 纸张 A4 → 缩放 100%　|　配套详版：项目优缺点与创新点分析.md</div>
+
+</body>
+</html>

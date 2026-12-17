@@ -18,6 +18,9 @@ import java.time.LocalDateTime;
 @Data
 @TableName("t_order_detail")
 public class OrderDetail {
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
+    private Integer routeSlot;
+
 
     /**
      * 雪花 ID（同 Order：分片下自增会跨片重复，统一 ASSIGN_ID）。

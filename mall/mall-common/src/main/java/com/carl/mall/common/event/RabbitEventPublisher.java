@@ -29,21 +29,45 @@ public class RabbitEventPublisher implements EventPublisher {
         this.rabbitTemplate = rabbitTemplate;
     }
 
+    @Value("${mall.event.confirm:false}")
+    private boolean confirm;
+
+    private void send(String target, String key, Object payload, long delayMs) {
+        var correlation = confirm ? new org.springframework.amqp.rabbit.connection.CorrelationData() : null;
+        rabbitTemplate.convertAndSend(target, key, payload, message -> {
+            String trace = org.slf4j.MDC.get("tradeTrace");
+            if (trace != null) message.getMessageProperties().setHeader("X-Trace-Id",trace);
+            String eventId = org.slf4j.MDC.get("eventId");
+            if (eventId != null) message.getMessageProperties().setMessageId(eventId);
+            if (delayMs > 0) message.getMessageProperties().setDelayLong(delayMs);
+            return message;
+        }, correlation);
+        if (!confirm) return;
+        try {
+            var ack = correlation.getFuture().get(5, java.util.concurrent.TimeUnit.SECONDS);
+            if (!ack.isAck() || (delayMs == 0 && correlation.getReturned() != null)) {
+                throw new IllegalStateException("MQ 未确认路由 " + key);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("MQ 等待中断", e);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            throw new IllegalStateException("MQ 确认结果未知", e);
+        }
+    }
+
     @Override
     public void publish(String routingKey, Object payload) {
-        rabbitTemplate.convertAndSend(exchange, routingKey, payload);
-        log.info("[MQ] exchange={} routingKey={} payload={}", exchange, routingKey, payload);
+        send("flash.grab.success".equals(routingKey) ? "x.flash" : exchange, routingKey, payload, 0);
+        log.info("[MQ] routingKey={} event={} trace={}", routingKey, org.slf4j.MDC.get("eventId"),
+                org.slf4j.MDC.get("tradeTrace"));
     }
 
     @Override
     public void publishDelayed(String routingKey, Object payload, long delayMinutes) {
         long delayMs = delayMinutes * 60_000L;
-        rabbitTemplate.convertAndSend(delayedExchange, routingKey, payload, message -> {
-            // x-delayed-message 插件约定：通过消息头 x-delay（毫秒）指定延迟时长
-            message.getMessageProperties().setDelayLong(delayMs);
-            return message;
-        });
-        log.info("[MQ] delayed exchange={} routingKey={} delayMinutes={} payload={}",
-                delayedExchange, routingKey, delayMinutes, payload);
+        send(delayedExchange, routingKey, payload, delayMs);
+        log.info("[MQ] delayed exchange={} routingKey={} delayMinutes={} event={}",
+                delayedExchange, routingKey, delayMinutes, org.slf4j.MDC.get("eventId"));
     }
 }

@@ -42,6 +42,7 @@ public class MessageConsumer {
     }
 
     @RabbitListener(queues = "q.user.message")
+    @org.springframework.transaction.annotation.Transactional
     public void onOrderEvent(org.springframework.amqp.core.Message message) {
         String routingKey = message.getMessageProperties().getReceivedRoutingKey();
         Map<String, Object> payload;
@@ -57,7 +58,7 @@ public class MessageConsumer {
         String orderNo = str(payload.get("orderNo"));
         Long shopId = parseLong(payload.get("shopId"));
         if (shopId == null) {
-            log.warn("[mq] 消息缺少 shopId，无法投递站内消息 routingKey={} payload={}", routingKey, payload);
+            log.warn("[mq] 消息缺少 shopId，无法投递站内消息 routingKey={}", routingKey);
             return;
         }
         Long receiverId = resolveOwner(shopId);
@@ -66,6 +67,18 @@ public class MessageConsumer {
             return;
         }
 
+        String eventId = message.getMessageProperties().getMessageId();
+        if (eventId != null && !eventId.isBlank()) {
+            try {
+                jdbcTemplate.update("INSERT INTO t_message_receipt(event_id,routing_key) VALUES (?,?)",
+                        eventId,routingKey);
+            } catch (org.springframework.dao.DuplicateKeyException duplicate) {
+                log.info("[mq] duplicate event={} route={}",eventId,routingKey);
+                return;
+            }
+        }
+        log.info("[mq] event={} route={} trace={}",eventId,routingKey,
+                message.getMessageProperties().getHeaders().get("X-Trace-Id"));
         switch (routingKey) {
             case "order.created" -> messageService.insert(receiverId, "ORDER_CREATED",
                     "收到新订单", "订单 " + orderNo + " 已创建，等待顾客支付。", orderNo);
@@ -91,8 +104,7 @@ public class MessageConsumer {
             }
             return owners.get(0);
         } catch (Exception e) {
-            log.warn("[mq] 查询店铺 owner 失败 shopId={} err={}", shopId, e.getMessage());
-            return null;
+            throw new IllegalStateException("查询收件人失败，等待消息重试", e);
         }
     }
 

@@ -27,12 +27,15 @@ public class FlashStockWarmup implements CommandLineRunner {
     private final FlashInventory inventory;
     private final FlashActivityMapper activityMapper;
     private final boolean mockEnabled;
+    private final com.carl.mall.order.flash.mapper.FlashGrabLogMapper grabs;
 
     public FlashStockWarmup(FlashItemMapper itemMapper,
                            FlashStockMapper stockMapper,
                            FlashInventory inventory,
                            FlashActivityMapper activityMapper,
+                           com.carl.mall.order.flash.mapper.FlashGrabLogMapper grabs,
                            @Value("${mall.mock.enabled:false}") boolean mockEnabled) {
+        this.grabs = grabs;
         this.itemMapper = itemMapper;
         this.stockMapper = stockMapper;
         this.inventory = inventory;
@@ -48,10 +51,18 @@ public class FlashStockWarmup implements CommandLineRunner {
         for (FlashItem item : items) {
             FlashStock stock = stockMapper.selectOne(
                     new LambdaQueryWrapper<FlashStock>().eq(FlashStock::getItemId, item.getId()));
-            int available = stock == null ? 0 : (stock.getAvailable() == null ? 0 : stock.getAvailable());
+            if (stock == null) throw new IllegalStateException("缺少库存记录 " + item.getId());
+            int available = mockEnabled ? stock.getAvailable() : remaining(stock.getTotal(),
+                    grabs.reserved(item.getId()));
             inventory.warmup(item.getId(), available);
         }
         log.info("[flash-warmup] 活动 {} 预热完成，共 {} 项", activityId, items.size());
+    }
+
+    static int remaining(int total, Long quantity) {
+        long reserved = quantity == null ? 0 : quantity;
+        if (reserved < 0 || total < reserved) throw new IllegalStateException("库存账本异常");
+        return total - Math.toIntExact(reserved);
     }
 
     @Override

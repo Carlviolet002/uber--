@@ -11,6 +11,7 @@
         <el-menu-item index="/admin/orders">订单监控</el-menu-item>
         <el-menu-item index="/admin/reviews">评价管理</el-menu-item>
         <el-menu-item index="/admin/dispatch">派单管理</el-menu-item>
+        <el-menu-item index="/admin/operations">交易运行监控</el-menu-item>
         <el-menu-item index="/admin/simulation">策略仿真对比</el-menu-item>
         <el-menu-item index="/admin/flash">神抢手管理</el-menu-item>
       </el-menu>

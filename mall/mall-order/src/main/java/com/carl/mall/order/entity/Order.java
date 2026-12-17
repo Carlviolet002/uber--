@@ -17,6 +17,9 @@ import java.time.LocalDateTime;
 @Data
 @TableName("t_order")
 public class Order {
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
+    private Integer routeSlot;
+
 
     /**
      * 主键：雪花 ID（ASSIGN_ID，19 位）。
@@ -28,7 +31,7 @@ public class Order {
     private Long id;
 
     /**
-     * 订单号（21 位：yyyyMMddHHmmss + 6 位随机 + 1 位基因；分片模式下末位 = user_id % 2）。
+     * 订单号（21 位：yyyyMMddHHmmss + 0 + 5 位序列 + 1 位路由；分片模式下末位 = route_slot）。
      *
      * <p>🔴 updateStrategy = NEVER：order_no 是分片键之一，updateById 会把所有字段都写进 SET，
      * ShardingSphere 检测到"更新分片键"会直接抛

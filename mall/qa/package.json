@@ -1,0 +1,14 @@
+{
+  "name": "mall-acceptance",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run decision.test.mjs",
+    "e2e": "playwright test portal.spec.mjs",
+    "e2e:order": "playwright test order-flow.spec.mjs --workers=1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "vitest": "3.2.6"
+  }
+}

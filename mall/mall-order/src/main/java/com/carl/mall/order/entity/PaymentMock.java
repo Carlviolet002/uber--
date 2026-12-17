@@ -14,6 +14,9 @@ import java.time.LocalDateTime;
 @Data
 @TableName("t_payment_mock")
 public class PaymentMock {
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
+    private Integer routeSlot;
+
 
     @TableId(value = "id", type = IdType.AUTO)
     private Long id;

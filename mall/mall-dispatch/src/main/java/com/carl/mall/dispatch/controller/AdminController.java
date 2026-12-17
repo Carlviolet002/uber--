@@ -50,13 +50,15 @@ public class AdminController {
     /** 派单记录分页（strategy 非空过滤，createTime 倒序） */
     @GetMapping("/records")
     public Result<Page<DispatchRecord>> records(@RequestHeader(CommonConstant.HEADER_USER_ROLES) long roles,
+                                                @RequestParam(value = "batchNo", required = false) String batchNo,
                                                 @RequestParam(required = false) String strategy,
                                                 @RequestParam(defaultValue = "1") int page,
                                                 @RequestParam(defaultValue = "10") int pageSize) {
         checkAdmin(roles);
         LambdaQueryWrapper<DispatchRecord> wrapper = new LambdaQueryWrapper<DispatchRecord>()
+                .eq(StringUtils.hasText(batchNo), DispatchRecord::getBatchNo, batchNo)
                 .eq(StringUtils.hasText(strategy), DispatchRecord::getStrategy, strategy)
-                .orderByDesc(DispatchRecord::getCreateTime);
+                .orderByDesc(DispatchRecord::getCreateTime, DispatchRecord::getId);
         return Result.ok(dispatchRecordMapper.selectPage(new Page<>(page, pageSize), wrapper));
     }
 

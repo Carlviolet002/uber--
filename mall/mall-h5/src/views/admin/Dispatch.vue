@@ -36,7 +36,19 @@
           </div>
           <el-table :data="records" border stripe>
             <el-table-column prop="batchNo" label="批次号" width="180" />
-            <el-table-column prop="orderNo" label="订单号" width="200" />
+            <el-table-column type="expand">
+              <template #default="{ row }">
+                <el-button v-if="row.strategy==='C'" @click="showMatrix(row.batchNo)">查看本批成本矩阵</el-button>
+                <el-table :data="decision(row).candidates || []" empty-text="该批次未记录候选明细">
+                  <el-table-column prop="riderId" label="候选骑手"/>
+                  <el-table-column prop="distance" label="距离"/>
+                  <el-table-column prop="load" label="在手订单"/>
+                  <el-table-column prop="score" label="策略评分"/>
+                  <el-table-column label="匹配结果"><template #default="scope">{{ scope.row.selected ? '选中' : '未选中' }}</template></el-table-column>
+                </el-table>
+              </template>
+            </el-table-column>
+            <el-table-column label="订单号" width="220"><template #default="{row}">{{ decision(row).orderNo || row.orderNo }}</template></el-table-column>
             <el-table-column prop="strategy" label="策略" width="80" />
             <el-table-column prop="riderId" label="骑手ID" width="90" />
             <el-table-column prop="candidateCount" label="候选骑手数" width="110" />
@@ -57,6 +69,15 @@
               @current-change="onRecordsPage"
             />
           </div>
+          <el-dialog v-model="matrixOpen" title="批次成本矩阵" width="85%" append-to-body>
+            <p>{{matrixBatch}} · 每列为一个骑手，✓ 表示最终匹配，满载不可派，— 表示无记录。</p>
+            <el-table :data="matrix" max-height="500" border>
+              <el-table-column fixed prop="orderNo" label="订单号" width="220"/>
+              <el-table-column v-for="id in riderColumns" :key="id" :label="id" width="180">
+                <template #default="{row}">{{row.costs[id] ?? '—'}}</template>
+              </el-table-column>
+            </el-table>
+          </el-dialog>
         </el-tab-pane>
         <!-- 批次统计 -->
         <el-tab-pane label="批次统计" name="batches">
@@ -101,6 +122,29 @@ const strategyMap = { A: 'A 最近贪心', B: 'B GEO检索', C: 'C 匈牙利批�
 const currentStrategy = ref('')
 const strategy = ref('')
 const triggering = ref(false)
+import { decision } from './decision.mjs'
+const matrixOpen=ref(false), matrixBatch=ref(''), matrix=ref([])
+const riderColumns=computed(()=>Array.from(new Set(matrix.value.flatMap(r=>Object.keys(r.costs)))))
+async function showMatrix(batchNo){
+  if(!batchNo) return
+  const rows=[]
+  for(let page=1;page<=100;page++){
+    const data=await api.adminRecords({batchNo,page,pageSize:50})
+    if(!data?.records?.length) break
+    rows.push(...data.records)
+    if(rows.length>=Number(data.total)) break
+  }
+  matrix.value=rows.map(record=>{
+    const result=decision(record)
+    const costs={}
+    for(const c of result.candidates || []){
+      costs[c.riderId]=c.feasible===false?'不可派':c.cost==null?'—':(c.selected?'✓ ':'')+Number(c.cost).toFixed(2)
+    }
+    return {orderNo:result.orderNo || '—',costs}
+  })
+  matrixBatch.value=batchNo
+  matrixOpen.value=true
+}
 const activeTab = ref('records')
 
 // 派单记录

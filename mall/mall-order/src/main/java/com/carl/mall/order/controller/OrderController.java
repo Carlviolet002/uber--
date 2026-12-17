@@ -46,6 +46,9 @@ public class OrderController {
     public Result<Map<String, Object>> create(
             @RequestHeader(CommonConstant.HEADER_USER_ID) Long userId,
             @RequestBody @Valid CreateOrderDTO dto) {
+        if (dto.getActivityItemId() != null || dto.getFlashPrice() != null) {
+            throw new com.carl.mall.common.exception.BizException("请通过秒杀活动入口下单");
+        }
         return Result.ok(orderService.create(userId, dto));
     }
 

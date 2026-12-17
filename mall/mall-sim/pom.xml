@@ -14,6 +14,11 @@
     <description>派单策略离线仿真器：复用 mall-dispatch 三种策略，对比 A/B/C 在吞吐、超时、空驶、决策耗时上的差异</description>
 
     <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- 公共模块：DTO / GEO / 距离工具 -->
         <dependency>
             <groupId>com.carl</groupId>

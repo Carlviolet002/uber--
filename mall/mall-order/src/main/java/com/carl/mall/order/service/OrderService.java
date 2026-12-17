@@ -1,6 +1,8 @@
 package com.carl.mall.order.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.carl.mall.order.sharding.TradeRoute;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.carl.mall.common.cache.CacheService;
@@ -72,6 +74,9 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 public class OrderService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.carl.mall.order.flash.service.FlashSettlement settlement;
+
 
     private static final int DEFAULT_PROMISE_MINUTES = 30;
     private static final int PENDING_LIMIT = 50;
@@ -202,7 +207,9 @@ public class OrderService {
      */
     public Map<String, Object> create(Long userId, CreateOrderDTO dto) {
         // 1. 幂等：已存在则直接返回（必须在远程调用之前，避免重复浪费）
-        String idempotentKey = "idempotent:" + dto.getIdempotentKey();
+        String idempotentKey = "idempotent:" + java.util.UUID.nameUUIDFromBytes(
+                (userId + (dto.getActivityItemId() == null ? ":n:" : ":f:") + dto.getIdempotentKey())
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         String cached = cacheService.get(idempotentKey);
         if (cached != null && !cached.isBlank()) {
             Order existing = getByOrderNo(cached);
@@ -271,9 +278,9 @@ public class OrderService {
             if (price == null || price.compareTo(BigDecimal.ZERO) <= 0) {
                 throw new BizException("菜品不存在或已停售");
             }
-            // 神抢手秒杀价覆盖：item.price 非空时按秒杀价结算（覆盖菜品原价）
-            if (item.getPrice() != null) {
-                price = item.getPrice();
+            if (dto.getActivityItemId() != null) {
+                price = dto.getFlashPrice();
+                if (price == null || price.signum() <= 0) throw new BizException("秒杀价格无效");
             }
             itemsTotal = itemsTotal.add(price.multiply(BigDecimal.valueOf(item.getNum())));
             OrderDetail detail = new OrderDetail();
@@ -291,9 +298,6 @@ public class OrderService {
         BigDecimal payAmount = total;
 
         // 5. 独立事务落库（远程调用已全部完成，事务只包本地写）。
-        //    事务边界：仅 t_order + t_order_detail（同分片，本地事务原子）。
-        //    状态日志 / outbox 事件走 REQUIRES_NEW 独立事务 —— 它们只建在 ds0，订单落到 ds1 时
-        //    本就跨库，同事务既不原子又会让辅助写失败拖垮订单，故按「辅助动作失败不影响主链路」处理。
         Order saved = self.persistOrder(userId, dto, addressLng, addressLat, shopLng, shopLat,
                 total, payAmount, details, now, idempotentKey);
 
@@ -310,7 +314,8 @@ public class OrderService {
                               BigDecimal total, BigDecimal payAmount, List<OrderDetail> details,
                               LocalDateTime now, String idempotentKey) {
         Order order = new Order();
-        order.setOrderNo(genOrderNo(userId));
+        order.setRouteSlot(TradeRoute.slot(userId, dto.getActivityItemId() != null));
+        order.setOrderNo(genOrderNo(order.getRouteSlot()));
         order.setUserId(userId);
         order.setShopId(dto.getShopId());
         order.setAddressLng(addressLng);
@@ -332,12 +337,11 @@ public class OrderService {
         order.setUniqToken(idempotentKey);
         // 插入重试：恢复 UNIQUE 后，DuplicateKeyException 可能来自两个唯一键，语义完全不同 ——
         //   1) uk_uniq_token 冲突 → 同一 idempotentKey 的重复下单，直接返回已存在订单（幂等）；
-        //   2) uk_order_no  冲突 → 订单号随机位撞车，重新生成订单号重试（不是幂等，不能返回他人订单）。
-        // 随机位已扩到 6 位（90 万种），连续撞车概率极低，重试 3 次足够兜底。
+        //   2) uk_order_no  冲突 → 订单号冲突，重新生成订单号重试（不是幂等，不能返回他人订单）。
         Order inserted = null;
         for (int attempt = 0; attempt < 3; attempt++) {
             if (attempt > 0) {
-                order.setOrderNo(genOrderNo(userId));
+                order.setOrderNo(genOrderNo(order.getRouteSlot()));
             }
             try {
                 orderMapper.insert(order);
@@ -348,6 +352,7 @@ public class OrderService {
                 Order existing = orderMapper.selectOne(
                         new LambdaQueryWrapper<Order>()
                                 .eq(Order::getUserId, userId)
+                                .eq(Order::getRouteSlot, order.getRouteSlot())
                                 .eq(Order::getUniqToken, idempotentKey)
                                 .last("limit 1"));
                 if (existing != null) {
@@ -364,6 +369,7 @@ public class OrderService {
         long orderId = order.getId();
         for (OrderDetail d : details) {
             d.setOrderId(orderId);
+            d.setRouteSlot(order.getRouteSlot());
             // 绑定表分片键：明细冗余订单的 user_id，保证 t_order_detail 与 t_order 同片
             d.setUserId(userId);
             // 🔴 insertBatch 是手写 SQL，不走 MP 的 insert，@TableId(ASSIGN_ID) 不会自动填雪花id；
@@ -372,25 +378,19 @@ public class OrderService {
                 d.setId(IdWorker.getId());
             }
         }
-        // 主事务内只保留「同物理分片」的 t_order + t_order_detail：这两张表按 user_id 绑定同片，
-        // 本地事务即可保证原子性（订单落库但明细丢失这类真故障不存在）。
         orderDetailMapper.insertBatch(details);
-        cacheService.set(idempotentKey, order.getOrderNo(), IDEMPOTENT_TTL_SECONDS);
+        if (order.getActivityItemId() != null) settlement.complete(order, dto.getIdempotentKey());
 
-        // ⚠️ 辅助 / 最终一致动作（状态日志 + outbox 事件）改由 AFTER_COMMIT 监听器执行：
-        //    原实现在主事务内 self 调用 REQUIRES_NEW 方法，主事务占连接的同时嵌套借新连接，
-        //    高并发下 HikariCP 连接池耗尽导致下单卡死 30s（详见本地诊断文档）。
-        //    发布事务事件后，监听器在订单主事务提交、连接归还后才执行，彻底消除嵌套借连接。
-        //    publishEvent 本身失败仅 warn（事件丢失时订单仍成立，可由对账/补偿兜底）。
-        try {
-            Object orderTask = buildOrderTask(order, dto, shopLng, shopLat, addressLng, addressLat);
-            applicationEventPublisher.publishEvent(OrderCreatedEvent.of(
-                    order, null, OrderStatus.PENDING_PAY, "USER",
-                    isPickup(dto), orderTask, mqTimeoutEnabled, payTimeoutMinutes));
-        } catch (Exception e) {
-            log.warn("[persistOrder] 事务事件发布失败（不影响订单成立）orderNo={} err={}",
-                    order.getOrderNo(), e.toString());
+        // 订单、明细、流水、状态日志与待发事件使用同一交易槽。
+        if (!isPickup(dto)) {
+            outboxService.enqueue("order.created", buildOrderTask(order, dto, shopLng, shopLat, addressLng, addressLat), 0L, userId, order.getRouteSlot(), order.getOrderNo());
         }
+        if (mqTimeoutEnabled) {
+            outboxService.enqueue("order.timeout", order.getOrderNo(), payTimeoutMinutes, userId, order.getRouteSlot(), order.getOrderNo());
+        }
+
+        writeLog(order, null, OrderStatus.PENDING_PAY, "USER", userId);
+        afterCommit(() -> cacheService.set(idempotentKey, order.getOrderNo(), IDEMPOTENT_TTL_SECONDS));
         return order;
     }
 
@@ -422,34 +422,34 @@ public class OrderService {
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void writeStatusLogNewTx(Long orderId, Integer fromStatus, Integer toStatus,
                                     String operatorType, Long operatorId) {
-        writeLog(orderId, fromStatus, toStatus, operatorType, operatorId);
+        writeLog(orderMapper.selectById(orderId), fromStatus, toStatus, operatorType, operatorId);
     }
 
-    /**
-     * Outbox 登记独立事务（REQUIRES_NEW）：必须经 self 代理调用才会生效。
-     */
-    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
-    public void enqueueOutboxNewTx(String eventType, Object payload, long delaySeconds) {
-        outboxService.enqueue(eventType, payload, delaySeconds);
+    @Autowired
+    private TradeNumbers numbers = new TradeNumbers();
+
+    private String genOrderNo(int slot) {
+        return numbers.next(slot);
     }
 
-    /**
-     * 生成订单号：yyyyMMddHHmmss(14) + 6 位随机(100000~999999) + 1 位基因(0/1) = 21 位。
-     *
-     * <p>基因法：末位 = user_id % 2，使按 order_no 查询时可路由到与 user_id 相同的分片。
-     * <p>随机位从 3 位扩到 6 位（900 → 90 万种）：恢复单片 UNIQUE 后，同用户同秒撞号会抛
-     * DuplicateKeyException 导致下单失败，扩位把撞号概率降到可忽略。
-     */
-    private String genOrderNo(Long userId) {
-        int gene = (int) Math.floorMod(userId, 2L);
-        return new SimpleDateFormat("yyyyMMddHHmmss").format(new Date())
-                + String.format("%06d", ThreadLocalRandom.current().nextInt(100000, 1000000))
-                + gene;
+    private void afterCommit(Runnable action) {
+        Runnable safe = () -> {
+            try { action.run(); } catch (RuntimeException ex) { log.warn("提交后通知失败", ex); }
+        };
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            safe.run();
+            return;
+        }
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+            new org.springframework.transaction.support.TransactionSynchronization() {
+                @Override public void afterCommit() { safe.run(); }
+            });
     }
 
     /**
      * 模拟支付：1 -> 2
      */
+    @Transactional(rollbackFor = Exception.class)
     public void pay(String orderNo, Long userId, long roles) {
         Order order = getByOrderNo(orderNo);
         if (order == null) {
@@ -464,6 +464,7 @@ public class OrderService {
         // 模拟支付流水
         PaymentMock payment = new PaymentMock();
         payment.setOrderNo(orderNo);
+        payment.setRouteSlot(order.getRouteSlot());
         payment.setTradeNo("MOCK" + orderNo + System.currentTimeMillis());
         payment.setPayAmount(order.getPayAmount());
         payment.setCallbackTime(LocalDateTime.now());
@@ -472,13 +473,14 @@ public class OrderService {
         order.setPayAt(LocalDateTime.now());
         transit(order, OrderStatus.PENDING_ACCEPT, "USER", userId, null);
         // D6-A：payload 补 shopId，供 mall-shop 消费 q.shop.accept 落待接单缓存
-        eventPublisher.publish("order.paid", Map.of("orderNo", orderNo, "shopId", order.getShopId()));
+        outboxService.enqueue("order.paid", Map.of("orderNo", orderNo, "shopId", order.getShopId()), 0L, order.getUserId(), order.getRouteSlot(), order.getOrderNo());
         pushWs(order.getUserId(), order);
     }
 
     /**
-     * 取消订单：1/2 -> 7；3/4/5/9/11 -> 8（9/11 覆盖自提单备餐与待取餐阶段）
+     * 取消订单：仅待支付转为取消，已付款且可取消的状态转为退款。
      */
+    @Transactional(rollbackFor = Exception.class)
     public void cancel(String orderNo, Long userId, long roles, CancelDTO dto) {
         Order order = getByOrderNo(orderNo);
         if (order == null) {
@@ -489,10 +491,10 @@ public class OrderService {
         }
         int status = order.getStatus();
         String reason = dto != null ? dto.getReason() : null;
-        if (status == OrderStatus.PENDING_PAY || status == OrderStatus.PENDING_ACCEPT) {
+        if (status == OrderStatus.PENDING_PAY) {
             order.setCancelAt(LocalDateTime.now());
             transit(order, OrderStatus.CANCELLED, "USER", userId, null);
-        } else if (status == OrderStatus.DISPATCHING || status == OrderStatus.PENDING_PICKUP
+        } else if (status == OrderStatus.PENDING_ACCEPT || status == OrderStatus.DISPATCHING || status == OrderStatus.PENDING_PICKUP
                 || status == OrderStatus.DELIVERING || status == OrderStatus.COOKING
                 || status == OrderStatus.DELIVERED_CONFIRM) {
             order.setCancelAt(LocalDateTime.now());
@@ -508,6 +510,7 @@ public class OrderService {
      * 确认收货：已支付后的任意非终态 -> 6（仅订单归属用户）。
      * 「随时确认」允许提前完结，具体合法边由 OrderStateMachine 统一约束。
      */
+    @Transactional(rollbackFor = Exception.class)
     public void confirm(String orderNo, Long userId) {
         Order order = getByOrderNo(orderNo);
         if (order == null) {
@@ -529,6 +532,7 @@ public class OrderService {
     /**
      * 催单：状态 3/9/4/5 可催，5 分钟内限一次（仅订单归属用户）
      */
+    @Transactional(rollbackFor = Exception.class)
     public void urge(String orderNo, Long userId) {
         Order order = getByOrderNo(orderNo);
         if (order == null) {
@@ -549,7 +553,14 @@ public class OrderService {
         order.setUrgeCount((order.getUrgeCount() == null ? 0 : order.getUrgeCount()) + 1);
         order.setUrgeLastTime(now);
         order.setUpdateTime(now);
-        orderMapper.updateById(order);
+        if (orderMapper.update(null, new LambdaUpdateWrapper<Order>()
+                .eq(Order::getId, order.getId()).eq(Order::getRouteSlot, order.getRouteSlot())
+                .eq(Order::getStatus, status)
+                .and(w -> w.isNull(Order::getUrgeLastTime).or().le(Order::getUrgeLastTime, now.minusMinutes(5)))
+                .setSql("urge_count = COALESCE(urge_count, 0) + 1")
+                .set(Order::getUrgeLastTime, now).set(Order::getUpdateTime, now)) != 1) {
+            throw new BizException("订单已变更或重复催单");
+        }
 
         Map<String, Object> payload = Map.of(
                 "orderId", order.getId(),
@@ -558,7 +569,7 @@ public class OrderService {
                 "userId", userId,
                 "urgeCount", order.getUrgeCount(),
                 "time", now.toString());
-        eventPublisher.publish("order.urged", payload);
+        outboxService.enqueue("order.urged", payload, 0L, order.getUserId(), order.getRouteSlot(), order.getOrderNo());
     }
 
     /**
@@ -575,7 +586,7 @@ public class OrderService {
         if (urgeFlag != null && urgeFlag == 1) {
             qw.ge(Order::getUrgeCount, 1);
         }
-        qw.orderByDesc(Order::getCreatedAt);
+        qw.orderByDesc(Order::getCreatedAt, Order::getId);
         Page<Order> pageResult = orderMapper.selectPage(new Page<>(page, pageSize), qw);
         Page<OrderVO> voPage = new Page<>(pageResult.getCurrent(), pageResult.getSize(), pageResult.getTotal());
         voPage.setRecords(pageResult.getRecords().stream().map(this::toVO).collect(Collectors.toList()));
@@ -600,9 +611,9 @@ public class OrderService {
             throw new BizException(ResultCode.FORBIDDEN, "无权限");
         }
         List<OrderDetail> items = orderDetailMapper.selectList(
-                new LambdaQueryWrapper<OrderDetail>().eq(OrderDetail::getOrderId, order.getId()));
+                new LambdaQueryWrapper<OrderDetail>().eq(OrderDetail::getRouteSlot, order.getRouteSlot()).eq(OrderDetail::getOrderId, order.getId()));
         List<OrderStatusLog> logs = orderStatusLogMapper.selectList(
-                new LambdaQueryWrapper<OrderStatusLog>()
+                new LambdaQueryWrapper<OrderStatusLog>().eq(OrderStatusLog::getRouteSlot, order.getRouteSlot())
                         .eq(OrderStatusLog::getOrderId, order.getId())
                         .orderByAsc(OrderStatusLog::getTime));
         OrderDetailVO vo = new OrderDetailVO();
@@ -626,6 +637,7 @@ public class OrderService {
      */
     public List<OrderTask> pendingOrders(boolean afterCook) {
         LambdaQueryWrapper<Order> qw = new LambdaQueryWrapper<>();
+        qw.eq(Order::getRouteSlot, TradeRoute.BIZ);
         qw.eq(Order::getStatus, OrderStatus.DISPATCHING);
         // 双保险：即使历史数据误把自提单推进派单中，也绝不进入派单池
         qw.eq(Order::getDeliveryType, CommonConstant.DELIVERY_TYPE_DELIVERY);
@@ -669,6 +681,7 @@ public class OrderService {
     /**
      * 派单：状态3 且未出餐 -> 9 备餐中；状态3 且已出餐 -> 4 待取餐
      */
+    @Transactional(rollbackFor = Exception.class)
     public void assign(String orderNo, AssignDTO dto) {
         Order order = getByOrderNo(orderNo);
         if (order == null) {
@@ -688,12 +701,13 @@ public class OrderService {
         }
         pushWs(order.getUserId(), order);
         // 骑手接单后自动加入订单群（USER/SHOP/RIDER 三方同群）；失败仅告警，不影响派单
-        chatClient.joinRiderGroup(order.getOrderNo(), dto.getRiderId());
+        afterCommit(() -> chatClient.joinRiderGroup(order.getOrderNo(), dto.getRiderId()));
     }
 
     /**
      * 出餐完成：9 -> 4；3 -> 记录出餐时间，状态保持 3（待骑手指派后转 4）
      */
+    @Transactional(rollbackFor = Exception.class)
     public void finishCooking(String orderNo) {
         Order order = getByOrderNo(orderNo);
         if (order == null) {
@@ -711,8 +725,13 @@ public class OrderService {
         } else if (order.getStatus() == OrderStatus.DISPATCHING) {
             order.setCookTime(now);
             order.setUpdateTime(now);
-            orderMapper.updateById(order);
-            writeLog(order.getId(), OrderStatus.DISPATCHING, OrderStatus.DISPATCHING, "SHOP", order.getShopId());
+            if (orderMapper.update(null, new LambdaUpdateWrapper<Order>()
+                    .eq(Order::getId, order.getId()).eq(Order::getRouteSlot, order.getRouteSlot())
+                    .eq(Order::getStatus, OrderStatus.DISPATCHING).isNull(Order::getCookTime)
+                    .set(Order::getCookTime, now).set(Order::getUpdateTime, now)) != 1) {
+                throw new BizException("订单已变更，请刷新");
+            }
+            writeLog(order, OrderStatus.DISPATCHING, OrderStatus.DISPATCHING, "SHOP", order.getShopId());
         } else {
             throw new BizException("当前状态不可出餐");
         }
@@ -723,6 +742,7 @@ public class OrderService {
     /**
      * 商家接单：外卖 2 -> 3 派单中；自提 2 -> 9 备餐中（不进入派单池）
      */
+    @Transactional(rollbackFor = Exception.class)
     public void shopAccept(String orderNo) {
         Order order = getByOrderNo(orderNo);
         if (order == null) {
@@ -742,6 +762,7 @@ public class OrderService {
     /**
      * 商家拒单：2 -> 8
      */
+    @Transactional(rollbackFor = Exception.class)
     public void shopReject(String orderNo, String reason) {
         Order order = getByOrderNo(orderNo);
         if (order == null) {
@@ -759,14 +780,16 @@ public class OrderService {
     /**
      * 骑手确认接单：只记日志，不改状态
      */
+    @Transactional(rollbackFor = Exception.class)
     public void riderAccept(String orderNo, Long riderId) {
         Order order = checkRider(orderNo, riderId);
-        writeLog(order.getId(), order.getStatus(), order.getStatus(), "RIDER", riderId);
+        writeLog(order, order.getStatus(), order.getStatus(), "RIDER", riderId);
     }
 
     /**
      * 骑手取餐：4 -> 5
      */
+    @Transactional(rollbackFor = Exception.class)
     public void riderPicked(String orderNo, Long riderId) {
         Order order = checkRider(orderNo, riderId);
         order.setPickupAt(LocalDateTime.now());
@@ -778,6 +801,7 @@ public class OrderService {
     /**
      * 骑手送达：5 -> 11 已送达待确认
      */
+    @Transactional(rollbackFor = Exception.class)
     public void riderDelivered(String orderNo, Long riderId) {
         Order order = checkRider(orderNo, riderId);
         LocalDateTime now = LocalDateTime.now();
@@ -800,7 +824,7 @@ public class OrderService {
             qw.in(Order::getStatus, OrderStatus.COOKING, OrderStatus.PENDING_PICKUP,
                     OrderStatus.DELIVERING, OrderStatus.DELIVERED_CONFIRM);
         }
-        qw.orderByDesc(Order::getCreatedAt);
+        qw.orderByDesc(Order::getCreatedAt, Order::getId);
         return orderMapper.selectPage(new Page<>(page, pageSize), qw)
                 .getRecords().stream().map(this::toVO).collect(Collectors.toList());
     }
@@ -814,7 +838,7 @@ public class OrderService {
         if (status != null) {
             qw.eq(Order::getStatus, status);
         }
-        qw.orderByDesc(Order::getCreatedAt);
+        qw.orderByDesc(Order::getCreatedAt, Order::getId);
         return orderMapper.selectPage(new Page<>(page, pageSize), qw)
                 .getRecords().stream().map(this::toVO).collect(Collectors.toList());
     }
@@ -844,16 +868,38 @@ public class OrderService {
         orderStateMachine.assertCanTransit(from, to);
         order.setStatus(to);
         order.setUpdateTime(LocalDateTime.now());
-        orderMapper.updateById(order);
-        writeLog(order.getId(), from, to, operatorType, operatorId);
+        Order patch = new Order();
+        patch.setStatus(order.getStatus());
+        patch.setUpdateTime(order.getUpdateTime());
+        patch.setPayAt(order.getPayAt());
+        patch.setCancelAt(order.getCancelAt());
+        patch.setConfirmTime(order.getConfirmTime());
+        patch.setRiderId(order.getRiderId());
+        patch.setAssignAt(order.getAssignAt());
+        patch.setCookTime(order.getCookTime());
+        patch.setAcceptAt(order.getAcceptAt());
+        patch.setPickupAt(order.getPickupAt());
+        patch.setDeliverAt(order.getDeliverAt());
+        patch.setDeliveredTime(order.getDeliveredTime());
+        if (orderMapper.update(patch, new LambdaUpdateWrapper<Order>()
+                .eq(Order::getId, order.getId()).eq(Order::getRouteSlot, order.getRouteSlot())
+                .eq(Order::getStatus, from)
+                .isNull(from == OrderStatus.DISPATCHING && order.getCookTime() == null, Order::getCookTime)) != 1) {
+            throw new BizException("订单已变更，请刷新");
+        }
+        if (order.getActivityItemId() != null && (to == OrderStatus.CANCELLED || to == OrderStatus.REFUNDED)) {
+            settlement.reverse(order);
+        }
+        writeLog(order, from, to, operatorType, operatorId);
         if (remark != null && !remark.isBlank()) {
             log.warn("[订单状态流转] orderNo={} {} -> {} remark={}", order.getOrderNo(), from, to, remark);
         }
     }
 
-    private void writeLog(Long orderId, Integer fromStatus, Integer toStatus, String operatorType, Long operatorId) {
+    private void writeLog(Order order, Integer fromStatus, Integer toStatus, String operatorType, Long operatorId) {
         OrderStatusLog statusLog = new OrderStatusLog();
-        statusLog.setOrderId(orderId);
+        statusLog.setOrderId(order.getId());
+        statusLog.setRouteSlot(order.getRouteSlot());
         statusLog.setFromStatus(fromStatus);
         statusLog.setToStatus(toStatus);
         statusLog.setOperatorType(operatorType);
@@ -873,7 +919,7 @@ public class OrderService {
                 "statusName", OrderStatus.name(order.getStatus()),
                 "time", LocalDateTime.now().toString()
         );
-        OrderWsHandler.pushToUser(userId, payload);
+        afterCommit(() -> OrderWsHandler.pushToUser(userId, payload));
     }
 
     /**
@@ -881,12 +927,12 @@ public class OrderService {
      * mock 模式 MockEventPublisher 仅打日志，无副作用。
      */
     private void publishStatusChanged(Order order) {
-        eventPublisher.publish("order.status.changed", Map.of(
+        outboxService.enqueue("order.status.changed", Map.of(
                 "orderNo", order.getOrderNo(),
                 "shopId", order.getShopId(),
                 "status", order.getStatus(),
                 "statusName", OrderStatus.name(order.getStatus())
-        ));
+        ), 0L, order.getUserId(), order.getRouteSlot(), order.getOrderNo());
     }
 
     private Order getByOrderNo(String orderNo) {
@@ -958,7 +1004,7 @@ public class OrderService {
         vo.setReviewed(order.getReviewed());
         // 菜品明细摘要：按订单查快照（演示数据量小，N+1 可接受）
         List<OrderDetail> details = orderDetailMapper.selectList(
-                new LambdaQueryWrapper<OrderDetail>().eq(OrderDetail::getOrderId, order.getId()));
+                new LambdaQueryWrapper<OrderDetail>().eq(OrderDetail::getRouteSlot, order.getRouteSlot()).eq(OrderDetail::getOrderId, order.getId()));
         vo.setItems(details.stream().map(d -> {
             OrderItemVO it = new OrderItemVO();
             it.setDishId(d.getDishId());

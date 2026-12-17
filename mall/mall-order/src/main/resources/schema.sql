@@ -1,4 +1,5 @@
 CREATE TABLE IF NOT EXISTS t_order (
+    route_slot INT NOT NULL DEFAULT 4,
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   order_no VARCHAR(32) NOT NULL UNIQUE,
   uniq_token VARCHAR(64) UNIQUE,
@@ -41,6 +42,7 @@ CREATE INDEX IF NOT EXISTS idx_order_status ON t_order (status);
 CREATE INDEX IF NOT EXISTS idx_order_created ON t_order (created_at);
 
 CREATE TABLE IF NOT EXISTS t_order_detail (
+    route_slot INT NOT NULL DEFAULT 4,
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   order_id BIGINT NOT NULL,
   user_id BIGINT NOT NULL DEFAULT 0 COMMENT '冗余分片键（与订单 user_id 一致），绑定表同片',
@@ -54,6 +56,7 @@ CREATE INDEX IF NOT EXISTS idx_detail_order ON t_order_detail (order_id);
 CREATE INDEX IF NOT EXISTS idx_detail_user ON t_order_detail (user_id);
 
 CREATE TABLE IF NOT EXISTS t_order_status_log (
+    route_slot INT NOT NULL DEFAULT 4,
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   order_id BIGINT NOT NULL,
   from_status TINYINT,
@@ -65,6 +68,7 @@ CREATE TABLE IF NOT EXISTS t_order_status_log (
 CREATE INDEX IF NOT EXISTS idx_log_order ON t_order_status_log (order_id);
 
 CREATE TABLE IF NOT EXISTS t_payment_mock (
+    route_slot INT NOT NULL DEFAULT 4,
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   order_no VARCHAR(32) NOT NULL,
   trade_no VARCHAR(64) NOT NULL,
@@ -99,8 +103,15 @@ CREATE INDEX IF NOT EXISTS idx_review_shop ON t_review (shop_id);
 CREATE INDEX IF NOT EXISTS idx_review_order ON t_review (order_id);
 
 -- OP-3 Outbox 事务消息：与订单同事务写入，独立投递器扫描发送（至少一次）
+-- 分库分表模式下与 t_order 同基因分片；id 雪花生成（分片表无自增），user_id 为分片键
 CREATE TABLE IF NOT EXISTS t_outbox (
-  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    route_slot INT NOT NULL DEFAULT 4,
+  id BIGINT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  order_no VARCHAR(32),
+  available_at DATETIME,
+  trace_id VARCHAR(36),
+  claim_id VARCHAR(36),
   event_type VARCHAR(64) NOT NULL,
   payload TEXT NOT NULL,
   delay_minutes BIGINT DEFAULT 0,

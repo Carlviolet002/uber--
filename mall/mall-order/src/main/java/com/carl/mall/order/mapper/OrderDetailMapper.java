@@ -21,10 +21,10 @@ public interface OrderDetailMapper extends BaseMapper<OrderDetail> {
      * {@code Field 'id' doesn't have a default value}。
      * 调用方（OrderService.persistOrder）负责给每个明细 setId(IdWorker.getId())。
      */
-    @Insert("<script>INSERT INTO t_order_detail (id, order_id, user_id, dish_id, dish_name, num, unit_price, create_time) " +
+    @Insert("<script>INSERT INTO t_order_detail (id, order_id, route_slot, user_id, dish_id, dish_name, num, unit_price, create_time) " +
             "VALUES " +
             "<foreach collection='list' item='d' separator=','>" +
-            "(#{d.id}, #{d.orderId}, #{d.userId}, #{d.dishId}, #{d.dishName}, #{d.num}, #{d.unitPrice}, #{d.createTime})" +
+            "(#{d.id}, #{d.orderId}, #{d.routeSlot}, #{d.userId}, #{d.dishId}, #{d.dishName}, #{d.num}, #{d.unitPrice}, #{d.createTime})" +
             "</foreach></script>")
     void insertBatch(@Param("list") List<OrderDetail> list);
 }

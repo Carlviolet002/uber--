@@ -26,6 +26,9 @@ import java.util.Map;
 @Slf4j
 @Component
 public class OrderTimeoutService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.carl.mall.order.flash.service.FlashSettlement settlement;
+
 
     private final OrderMapper orderMapper;
     private final OrderStatusLogMapper orderStatusLogMapper;
@@ -46,6 +49,7 @@ public class OrderTimeoutService {
      * 幂等关单：仅 status=PENDING_PAY 才取消（1 -> 7）。
      * 延迟队列消息到达时若订单已支付/已取消则不做任何事。返回是否实际关单。
      */
+    @org.springframework.transaction.annotation.Transactional
     public boolean closeIfPendingPay(String orderNo) {
         Order order = orderMapper.selectOne(
                 new LambdaQueryWrapper<Order>().eq(Order::getOrderNo, orderNo));
@@ -56,9 +60,11 @@ public class OrderTimeoutService {
         order.setStatus(OrderStatus.CANCELLED);
         order.setCancelAt(now);
         order.setUpdateTime(now);
-        orderMapper.updateById(order);
+        if (!change(order, OrderStatus.PENDING_PAY)) return false;
+        if (order.getActivityItemId() != null) settlement.reverse(order);
 
         OrderStatusLog statusLog = new OrderStatusLog();
+        statusLog.setRouteSlot(order.getRouteSlot());
         statusLog.setOrderId(order.getId());
         statusLog.setFromStatus(OrderStatus.PENDING_PAY);
         statusLog.setToStatus(OrderStatus.CANCELLED);
@@ -93,13 +99,31 @@ public class OrderTimeoutService {
                 .le(Order::getDeliveredTime, deadline);
         List<Order> orders = orderMapper.selectList(qw);
         for (Order order : orders) {
+            transactions.executeWithoutResult(tx -> confirm(order));
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.transaction.support.TransactionTemplate transactions;
+
+    private boolean change(Order order, int expected) {
+        return orderMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Order>()
+                .set(Order::getStatus,order.getStatus()).set(Order::getUpdateTime,order.getUpdateTime())
+                .set(expected == OrderStatus.PENDING_PAY,Order::getCancelAt,order.getCancelAt())
+                .set(expected == OrderStatus.DELIVERED_CONFIRM,Order::getConfirmTime,order.getConfirmTime())
+                .eq(Order::getId, order.getId()).eq(Order::getRouteSlot, order.getRouteSlot())
+                .eq(Order::getStatus, expected)) == 1;
+    }
+
+    private void confirm(Order order) {
             LocalDateTime now = LocalDateTime.now();
             order.setStatus(OrderStatus.COMPLETED);
             order.setConfirmTime(now);
             order.setUpdateTime(now);
-            orderMapper.updateById(order);
+            if (!change(order, OrderStatus.DELIVERED_CONFIRM)) return;
 
             OrderStatusLog statusLog = new OrderStatusLog();
+            statusLog.setRouteSlot(order.getRouteSlot());
             statusLog.setOrderId(order.getId());
             statusLog.setFromStatus(OrderStatus.DELIVERED_CONFIRM);
             statusLog.setToStatus(OrderStatus.COMPLETED);
@@ -109,7 +133,6 @@ public class OrderTimeoutService {
 
             log.info("超时自动确认收货: {}", order.getOrderNo());
             pushStatus(order, now);
-        }
     }
 
     private void pushStatus(Order order, LocalDateTime now) {
@@ -120,6 +143,9 @@ public class OrderTimeoutService {
                 "statusName", OrderStatus.name(order.getStatus()),
                 "time", now.toString()
         );
-        OrderWsHandler.pushToUser(order.getUserId(), payload);
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public void afterCommit() { OrderWsHandler.pushToUser(order.getUserId(), payload); }
+                });
     }
 }

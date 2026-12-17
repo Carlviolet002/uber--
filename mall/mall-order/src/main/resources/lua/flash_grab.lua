@@ -4,7 +4,7 @@
 -- ARGV[1] = num   ARGV[2] = perLimit   ARGV[3] = open(1/0)
 -- 返回：剩余库存(>=0) 成功；-1 库存不足；-2 超过限购；-3 活动未开启
 
-if ARGV[3] ~= "1" then
+if ARGV[3] ~= "1" or (KEYS[3] and redis.call('GET',KEYS[3]) ~= '1') then
   return -3
 end
 
@@ -20,6 +20,9 @@ if bought + num > lim then
   return -2
 end
 
+if KEYS[4] then
+  redis.call('ZADD', KEYS[4], ARGV[5], ARGV[4])
+end
 redis.call('DECRBY', KEYS[1], num)
 redis.call('INCRBY', KEYS[2], num)
 return stock - num

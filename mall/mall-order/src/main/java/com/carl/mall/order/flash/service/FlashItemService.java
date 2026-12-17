@@ -68,7 +68,9 @@ public class FlashItemService {
     }
 
     /** 商家报名：选本店真实 dish + 真实优惠 + 真实库存 */
+    @org.springframework.transaction.annotation.Transactional
     public Long signup(Long shopId, FlashItemSignupDTO dto) {
+        validateTotal(dto.getTotal());
         FlashActivity act = activityMapper.selectById(dto.getActivityId());
         if (act == null || act.getDeleted() == 1) {
             throw new BizException("活动不存在");
@@ -94,18 +96,24 @@ public class FlashItemService {
         item.setStatus(0); // 待审核
         itemMapper.insert(item);
 
-        FlashStock stock = new FlashStock();
-        stock.setItemId(item.getId());
-        stock.setTotal(dto.getTotal());
-        stock.setAvailable(0);
-        stock.setSold(0);
-        stock.setVersion(0L);
-        stockMapper.insert(stock);
+        stockMapper.insert(initialStock(item.getId(), dto.getTotal()));
         return item.getId();
     }
 
+    static FlashStock initialStock(Long itemId, int total) {
+        FlashStock stock = new FlashStock();
+        stock.setItemId(itemId);
+        stock.setTotal(total);
+        stock.setAvailable(total);
+        stock.setSold(0);
+        stock.setVersion(0L);
+        return stock;
+    }
+
     /** 编辑报名项（仅活动未开启前） */
+    @org.springframework.transaction.annotation.Transactional
     public void update(Long shopId, FlashItemSignupDTO dto) {
+        if (dto.getTotal() != null) validateTotal(dto.getTotal());
         if (dto.getId() == null) {
             throw new BizException("活动项ID必填");
         }
@@ -133,6 +141,10 @@ public class FlashItemService {
                 stockMapper.updateById(stock);
             }
         }
+    }
+
+    private static void validateTotal(Integer total) {
+        if (total == null || total <= 0) throw new BizException("报名库存必须大于零");
     }
 
     /** 我的报名项 */

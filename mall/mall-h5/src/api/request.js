@@ -56,6 +56,10 @@ request.interceptors.response.use(
       handleUnauthorized()
       return Promise.reject(err)
     }
+    if (axios.isCancel(err)) return Promise.reject(err)
+    if (!navigator.onLine) err.message = '网络已断开，请联网后刷新并核对订单状态'
+    else if (err.code === 'ECONNABORTED') err.message = '请求超时，请先核对处理结果再重试'
+    else if (err.response?.status >= 500) err.message = '服务暂时不可用，请稍后刷新'
     // silent 配置：静默失败不弹错误提示（如消息页 real→mock 降级探测）
     if (!(err.config && err.config.silent)) {
       ElMessage.error(err.message || '网络错误')

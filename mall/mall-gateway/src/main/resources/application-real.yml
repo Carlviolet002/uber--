@@ -3,6 +3,10 @@ spring:
   config:
     import: ${MALL_NACOS_CONFIG_IMPORT:}
   cloud:
+    # 首次请求在 Reactor 线程中创建子上下文会触发同步路由刷新。
+    loadbalancer:
+      eager-load:
+        clients: [mall-user, mall-shop, mall-order, mall-dispatch, mall-chat]
     nacos:
       discovery:
         enabled: true

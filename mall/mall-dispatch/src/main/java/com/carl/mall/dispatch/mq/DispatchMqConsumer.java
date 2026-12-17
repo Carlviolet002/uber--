@@ -28,11 +28,12 @@ public class DispatchMqConsumer {
     }
 
     @RabbitListener(queues = "q.dispatch.assign")
-    public void onOrderCreated(Map<String, Object> payload) {
+    public void onOrderCreated(Map<String, Object> payload,
+            @org.springframework.messaging.handler.annotation.Header(value="X-Trace-Id", required=false) String trace) {
         try {
             OrderTask task = objectMapper.convertValue(payload, OrderTask.class);
             source.offer(task);
-            log.info("[MQ] 收到待派订单: {}", task.getOrderNo());
+            log.info("[MQ] 收到待派订单: {} trace={}", task.getOrderNo(), trace);
         } catch (Exception e) {
             log.error("[MQ] 订单消息解析失败: {}", payload, e);
         }

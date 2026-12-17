@@ -25,7 +25,7 @@ STOMP 群聊、Outbox 事件驱动等工程化能力。
 | `mall-sim` | — | 仿真引擎，用于对比派单策略 |
 | `mall-h5` | 5173/8086 | Vue3 + Vant + Pinia + Vite 单页移动端（750px 设计稿） |
 
-外部依赖端口：MySQL 3306（ds0）/ 3307（ds1，Docker）、Nacos 8848、Redis 6379、
+外部依赖端口：MySQL 3306（biz，普通业务）/ 3307（ds0，秒杀）/ 3308（ds1，秒杀）/ 3309（single，全业务单库）、Nacos 8848、Redis 6379、
 RabbitMQ 5672、nginx 8086（CDN + 静态站 + WS 代理）。
 
 ## 3. 技术栈与版本锁定
@@ -48,7 +48,7 @@ ShardingSphere 5.5.2 · H2 / MySQL 8 · Redis · RabbitMQ（x-delayed-message �
 
 `application-real.yml` 切到真中间件：`--spring.profiles.active=real`；网关的 `lb://mall-xxx`
 走 Nacos 服务发现（开关 `mall.services.use-nacos`，失败回退固定 URL）。
-`--spring.profiles.active=real,sharding` 再叠加分库分表（需要 ds1 在 3307）。
+`--spring.profiles.active=real,sharding` 再叠加分库分表（需要 3306、3307、3308，切换前须确认已迁移）。
 
 `mall.mock.enabled` 驱动的双 bean 设计是本项目的骨架约定：`CacheService` / `GeoIndex` /
 `EventPublisher` / `ServiceEndpointResolver` 都有 Mock 与真实两套实现。
@@ -68,8 +68,9 @@ mvn -o clean package -DskipTests -pl mall-user,mall-shop,mall-order,mall-dispatc
 一键启动（仓库根目录，用户平时用的就是这份）：
 
 ```
-start-real.cmd             # real 模式：nginx + Nacos + Redis + Rabbit + 6 个服务
-start-real.cmd sharding    # 额外启用分片（3307 不通会自动降级为纯 real）
+start-real.cmd             # 默认 real,sharding，三个数据库缺一即停止
+start-real.cmd sharding    # 同上，普通交易 3306，秒杀交易 3307/3308
+start-real.cmd single      # 全部 MySQL 业务只走 3309，空库依次用 deploy/biz-init.sql、SQL 021
 start-real.cmd check       # 只体检，不启动任何东西
 ```
 
@@ -99,15 +100,17 @@ token 由 `prepare-pool.mjs` 批量注册+登录写入 `pool-users.csv`（用户
 
 - **鉴权与多端分流**：网关 JWT 校验 + 白名单（`/api/user/login`、`/api/flash/menu`、`/actuator/**` 等）；
   用户角色用位掩码 `t_user.roles`（USER=1/SHOP=2/RIDER=4/ADMIN=8）。
-- **下单三段式 + Outbox**：业务表与 outbox 同事务落库，`@Scheduled` 再投递到 MQ，保证不丢事件。
+- **下单三段式 + Outbox**：业务表与 outbox 同事务落库，`@Scheduled` 再投递到 MQ，按至少一次语义处理，需验证确认和重试。
 - **幂等**：`uniq_token` 唯一索引 + Redis 锁，六类场景链路见 `docs/方案/可靠性/幂等六类场景链路详解.md`。
 - **订单状态机**：RabbitMQ `x-delayed-message`（`x.order.delay`）做延迟关单，`mall.order.mq-timeout=false` 可回退扫描器。
 - **派单**：策略 A/B/C，`GeoNearestStrategy` + 匈牙利批量指派，权重可由 `t_dispatch_config` 热覆盖；
   `dispatch.mode=auto` 约 250ms 自动抢单。
 - **神抢手秒杀**：Redis + Lua 原子扣减/回补、MQ 异步落单、WS 推送、令牌桶限流、对账任务。
-- **分库分表**：ds0/ds1 双实例双分片；订单号 21 位 = 14 位时间戳 + 6 位随机 + 1 位基因（末位 `user_id % 2`）；
-  主键统一雪花 `ASSIGN_ID`；`uk_order_no` / `uk_uniq_token` 靠基因法做到"单片唯一即全局唯一"；
-  规则是**编程式**（`ShardingSphereDataSourceFactory`），未声明表必须用 `SingleRuleConfiguration(List.of("*.*"), "ds0")` 兜底。
+- **分库分表**：隔离三库功能复验通过，原库历史数据尚未切流。3306 普通交易槽 4，秒杀槽由 TradeRoute.slot 与 trade_migration.flash_slot 同步计算。小整数按 4 取模，雪花 ID 折叠序列、节点与时间戳位，库 ds(s%2)，表后缀 s/2 取整。旧分片需迁移后才能使用新规则。
+  21 位新订单号为 14 位时间戳 + 0 + 5 位序列 + 1 位交易槽。旧号查询兼容全路由，写入按 route_slot 定位。
+  ShardingSphere 编程式配置使用 TradeAlgorithm，单表显式列入 biz，避免旧同名表被自动发现。新表见 SQL 017/018。
+  对照模式 real,single 关闭分片，只连接 3309。普通和秒杀订单共用 t_order，route_slot 仅标识业务及统计分组。切换前隔离测试活动、缓存和 MQ。
+  未经单独确认不执行数据库迁移。现存数据库与运行中的 jar 不代表新源码状态。
 - **聊天**：会话键只有 `order_id`，`t_chat_session_member` 存成员与已读游标，接单后自动入群。
 - **CDN**：nginx 8086 缓存 `/api/flash/menu`（首次 MISS、二次 HIT），同时托管 `mall-h5/dist` 并代理 `/ws`。
 
@@ -116,7 +119,7 @@ token 由 `prepare-pool.mjs` 批量注册+登录写入 `pool-users.csv`（用户
 - **jar 文件锁**：重新打包前先停对应的 java 进程，否则 `clean` 删不掉 jar。
 - **`SERVER__PORT` 环境变量**会被 Spring 绑成 `server.port`，启动前必须 `set SERVER__PORT=`，端口显式传 `--server.port=808X`。
 - **中文乱码**：`.cmd` 里先 `chcp 65001`，java 加 `-Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8`。
-- **端口探测**：Windows `netstat` 看不到 Docker/WSL 转发的 LISTENING（3307/6379/5672），
+- **端口探测**：Windows `netstat` 看不到 Docker/WSL 转发的 LISTENING（3307/3308/3309/6379/5672），
   必须 `netstat` + `docker ps --format "{{.Ports}}"` 双探测；PowerShell 的 `TcpClient.ConnectAsync()` 探测不可靠。
 - **`.cmd` 必须 CRLF 无 BOM**，用 LF 写会让 `goto` 失效并无限重跑。
 - **`read` 是保留字**：聊天实体属性用 `isRead`（列 `is_read`），VO 里才保留 API 字段 `read`。
@@ -161,5 +164,6 @@ token 由 `prepare-pool.mjs` 批量注册+登录写入 `pool-users.csv`（用户
 
 ## 10. 交互红线
 
+- **涉及本地计算机的操作，默认先给方案，等用户明确确认后再实施。** 确认前只做必要的只读检查，说明拟执行的操作及影响范围，不改动本地文件、配置、数据或系统状态。超出已确认范围的改动须另行确认。
 - **跑服务、Maven 打包、起中间件、前端 `dev`/`build` 之前必须先问用户确认**；纯读操作（读文件、查进程、查端口）可以直接做。
 - **判断项目进度必须看实际代码与文件**，不能只信旧文档或旧记忆里的结论。

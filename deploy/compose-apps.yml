@@ -1,0 +1,122 @@
+# Overlay for packaged applications. Requires deploy/compose.yml.
+x-env: &env
+  SPRING_PROFILES_ACTIVE: real
+  SERVER_SHUTDOWN: graceful
+  SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 25s
+  JAVA_TOOL_OPTIONS: "-Xms64m -Xmx384m -Dfile.encoding=UTF-8"
+  MALL_JWT_SECRET: ${MALL_JWT_SECRET:?set a private JWT secret}
+  MALL_NACOS_ADDR: nacos:8848
+  SPRING_CLOUD_NACOS_DISCOVERY_GROUP: MALL_SHARDS
+  MALL_REDIS_HOST: redis
+  MALL_REDIS_PASS: ""
+  SPRING_DATA_REDIS_DATABASE: 13
+  MALL_RABBIT_HOST: rabbit
+  MALL_RABBIT_USER: ${MALL_RABBIT_USER:?required}
+  MALL_RABBIT_PASS: ${MALL_RABBIT_PASS:?required}
+  MALL_MYSQL_USER: ${MALL_MYSQL_USER:?required}
+  MALL_MYSQL_PASS: ${MALL_MYSQL_PASS:?required}
+  MALL_MYSQL_URL: jdbc:mysql://biz:3306/mall_db?serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+  MALL_SERVICES_GATEWAY_URL: http://gateway:8080
+  MALL_SERVICES_USER_URL: http://user:8081
+  MALL_SERVICES_SHOP_URL: http://shop:8082
+  MALL_SERVICES_ORDER_URL: http://order:8083
+  MALL_SERVICES_DISPATCH_URL: http://dispatch:8084
+  MALL_SERVICES_CHAT_URL: http://chat:8085
+x-ready: &ready
+  biz: {condition: service_healthy}
+  ds0: {condition: service_healthy}
+  ds1: {condition: service_healthy}
+  rabbit: {condition: service_healthy}
+  redis: {condition: service_healthy}
+  nacos: {condition: service_healthy}
+x-app: &app
+  image: eclipse-temurin:21-jre-jammy
+  working_dir: /app
+  entrypoint: ["java","-jar","/app/service.jar"]
+  restart: on-failure:3
+  stop_grace_period: 40s
+  environment: *env
+  depends_on: *ready
+services:
+  redis:
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+  rabbit:
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q ping && rabbitmq-plugins list -e -m | grep -qx rabbitmq_delayed_message_exchange"]
+      interval: 10s
+      retries: 12
+  nacos:
+    healthcheck:
+      test: ["CMD-SHELL","curl -fsS http://localhost:8848/nacos/v1/console/health/readiness"]
+      interval: 10s
+      retries: 18
+  gateway:
+    <<: *app
+    volumes: ["../mall/mall-gateway/target/mall-gateway-0.0.1-SNAPSHOT.jar:/app/service.jar:ro"]
+    healthcheck:
+      test: ["CMD-SHELL","curl -fsS http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      retries: 16
+    ports: ["127.0.0.1:8080:8080"]
+  user:
+    <<: *app
+    volumes: ["../mall/mall-user/target/mall-user-0.0.1-SNAPSHOT.jar:/app/service.jar:ro"]
+    healthcheck:
+      test: ["CMD-SHELL","curl -fsS http://localhost:8081/actuator/health | grep -q UP"]
+      interval: 10s
+      retries: 16
+  shop:
+    <<: *app
+    volumes: ["../mall/mall-shop/target/mall-shop-0.0.1-SNAPSHOT.jar:/app/service.jar:ro"]
+    healthcheck:
+      test: ["CMD-SHELL","curl -fsS http://localhost:8082/actuator/health | grep -q UP"]
+      interval: 10s
+      retries: 16
+  order:
+    <<: *app
+    volumes: ["../mall/mall-order/target/mall-order-0.0.1-SNAPSHOT.jar:/app/service.jar:ro"]
+    healthcheck:
+      test: ["CMD-SHELL","curl -fsS http://localhost:8083/actuator/health | grep -q UP"]
+      interval: 10s
+      retries: 16
+    environment:
+      <<: *env
+      SPRING_PROFILES_ACTIVE: real,sharding
+      MALL_SHARD_BIZ_URL: jdbc:mysql://biz:3306/mall_db?serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      MALL_SHARD_BIZ_USER: ${MALL_MYSQL_USER:?required}
+      MALL_SHARD_BIZ_PASS: ${MALL_MYSQL_PASS:?required}
+      MALL_SHARD_DS0_URL: jdbc:mysql://ds0:3306/mall_db?serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      MALL_SHARD_DS0_USER: ${MALL_MYSQL_USER:?required}
+      MALL_SHARD_DS0_PASS: ${MALL_MYSQL_PASS:?required}
+      MALL_SHARD_DS1_URL: jdbc:mysql://ds1:3306/mall_db?serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      MALL_SHARD_DS1_USER: ${MALL_MYSQL_USER:?required}
+      MALL_SHARD_DS1_PASS: ${MALL_MYSQL_PASS:?required}
+  dispatch:
+    <<: *app
+    volumes: ["../mall/mall-dispatch/target/mall-dispatch-0.0.1-SNAPSHOT-exec.jar:/app/service.jar:ro"]
+    healthcheck:
+      test: ["CMD-SHELL","curl -fsS http://localhost:8084/actuator/health | grep -q UP"]
+      interval: 10s
+      retries: 16
+  chat:
+    <<: *app
+    volumes: ["../mall/mall-chat/target/mall-chat-0.0.1-SNAPSHOT.jar:/app/service.jar:ro"]
+    healthcheck:
+      test: ["CMD-SHELL","curl -fsS http://localhost:8085/actuator/health | grep -q UP"]
+      interval: 10s
+      retries: 16
+  web:
+    image: nginx:1.27-alpine
+    ports: ["127.0.0.1:8086:8086"]
+    volumes:
+      - ./nginx-docker.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../mall/mall-h5/dist:/usr/share/nginx/html:ro
+    depends_on:
+      gateway: {condition: service_healthy}
+      user: {condition: service_healthy}
+      shop: {condition: service_healthy}
+      order: {condition: service_healthy}
+      dispatch: {condition: service_healthy}
+      chat: {condition: service_healthy}

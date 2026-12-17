@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 
 /**
- * 对账任务：Redis 与 DB 库存一致性修复 + 僵尸抢单回收
+ * 对账任务：按分片抢购流水汇总业务库快照，差异只告警
  */
 @Slf4j
 @Component
@@ -27,6 +27,8 @@ public class FlashReconcileTask {
     private final FlashItemMapper itemMapper;
     private final FlashStockMapper stockMapper;
     private final FlashInventory inventory;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.carl.mall.order.flash.mapper.FlashGrabLogMapper grabs;
 
     public FlashReconcileTask(FlashActivityMapper activityMapper,
                              FlashItemMapper itemMapper,
@@ -54,24 +56,26 @@ public class FlashReconcileTask {
                     if (stock == null) {
                         continue;
                     }
-                    Integer redisAvail = inventory.getAvailable(item.getId()) == null
-                            ? null : inventory.getAvailable(item.getId()).intValue();
-                    // DB 一致性：available 应 = total - sold
-                    int expectAvail = (stock.getTotal() == null ? 0 : stock.getTotal())
-                            - (stock.getSold() == null ? 0 : stock.getSold());
-                    int sold = stock.getSold() == null ? 0 : stock.getSold();
-                    // Redis 缺失 或 与 DB 期望不符 都要校准，避免"库存永为 0"。
-                    // sold==0（无真实扣减）时以 DB 为准重建；sold>0 时仅在 Redis 掉到 0 但 DB 仍有余量时重建，
-                    // 避免覆盖正常并发扣减的中间值。
-                    if (redisAvail == null || (sold == 0 && redisAvail != expectAvail)
-                            || (sold > 0 && redisAvail == 0 && expectAvail > 0)) {
-                        inventory.warmup(item.getId(), expectAvail);
-                        log.warn("[flash-reconcile] 校准库存 item={} redis={} -> db期望={} (sold={})",
-                                item.getId(), redisAvail, expectAvail, sold);
+                    Long current = inventory.getAvailable(item.getId());
+                    Integer redisAvail = current == null ? null : current.intValue();
+                    int sold = Math.toIntExact(java.util.Objects.requireNonNullElse(grabs.quantity(item.getId(), 1), 0L));
+                    int pending = Math.toIntExact(java.util.Objects.requireNonNullElse(grabs.quantity(item.getId(), 0), 0L));
+                    int available = stock.getTotal() - sold;
+                    if (available < pending) {
+                        log.warn("库存基线不匹配，跳过快照更新 item={}", item.getId());
+                        continue;
                     }
-                    if (expectAvail != (stock.getAvailable() == null ? 0 : stock.getAvailable())) {
-                        stock.setAvailable(expectAvail);
-                        stockMapper.updateById(stock);
+                    if (sold != stock.getSold() || available != stock.getAvailable()) {
+                        stockMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<FlashStock>()
+                                .eq(FlashStock::getItemId, item.getId()).eq(FlashStock::getVersion, stock.getVersion())
+                                .set(FlashStock::getAvailable, available).set(FlashStock::getSold, sold)
+                                .setSql("version=version+1"));
+                    }
+                    if (redisAvail == null && inventory.isOpen(item.getId())) {
+                        inventory.warmup(item.getId(), FlashStockWarmup.remaining(stock.getTotal(),
+                                grabs.reserved(item.getId())));
+                    } else if (redisAvail == null || redisAvail != available - pending) {
+                        log.warn("库存差异 item={} redis={} sold={} pending={}",item.getId(),redisAvail,sold,pending);
                     }
                 }
             }

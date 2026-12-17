@@ -1,0 +1,68 @@
+name: mall-lab
+x-mysql: &mysql
+  image: ${MALL_MYSQL_IMAGE:-mysql:8.0}
+  environment:
+    MYSQL_DATABASE: mall_db
+    MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set in private env}
+    MYSQL_USER: ${MALL_MYSQL_USER:?required}
+    MYSQL_PASSWORD: ${MALL_MYSQL_PASS:?required}
+    TZ: Asia/Shanghai
+  healthcheck:
+    test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u\"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -N -e 'SELECT 1'"]
+    interval: 10s
+    timeout: 4s
+    retries: 20
+services:
+  biz:
+    <<: *mysql
+    ports: ["127.0.0.1:3306:3306"]
+    volumes:
+      - biz:/var/lib/mysql
+      - ./biz-init.sql:/docker-entrypoint-initdb.d/001.sql:ro
+      - ../mall/sql/017_biz_trade.sql:/docker-entrypoint-initdb.d/017.sql:ro
+      - ../mall/sql/022_message_receipt.sql:/docker-entrypoint-initdb.d/022.sql:ro
+  ds0:
+    <<: *mysql
+    ports: ["127.0.0.1:3307:3306"]
+    volumes:
+      - ds0:/var/lib/mysql
+      - ../mall/sql/018_flash_trade.sql:/docker-entrypoint-initdb.d/018.sql:ro
+  ds1:
+    <<: *mysql
+    ports: ["127.0.0.1:3308:3306"]
+    volumes:
+      - ds1:/var/lib/mysql
+      - ../mall/sql/018_flash_trade.sql:/docker-entrypoint-initdb.d/018.sql:ro
+  single:
+    <<: *mysql
+    ports: ["127.0.0.1:3309:3306"]
+    volumes:
+      - single:/var/lib/mysql
+      - ./biz-init.sql:/docker-entrypoint-initdb.d/001.sql:ro
+      - ../mall/sql/021_single_flash_trade.sql:/docker-entrypoint-initdb.d/021.sql:ro
+      - ../mall/sql/022_message_receipt.sql:/docker-entrypoint-initdb.d/022.sql:ro
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6379:6379"]
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redis:/data"]
+  rabbit:
+    image: ${MALL_RABBIT_DELAYED_IMAGE:?supply RabbitMQ image with delayed exchange enabled}
+    hostname: mall-mq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${MALL_RABBIT_USER:?required}
+      RABBITMQ_DEFAULT_PASS: ${MALL_RABBIT_PASS:?required}
+    ports: ["127.0.0.1:5672:5672", "127.0.0.1:15672:15672"]
+    volumes: ["rabbit:/var/lib/rabbitmq"]
+  nacos:
+    image: nacos/nacos-server:v2.3.2
+    environment:
+      MODE: standalone
+    ports: ["127.0.0.1:8848:8848", "127.0.0.1:9848:9848"]
+volumes:
+  biz: {}
+  ds0: {}
+  ds1: {}
+  single: {}
+  redis: {}
+  rabbit: {}

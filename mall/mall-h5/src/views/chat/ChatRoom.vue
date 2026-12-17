@@ -124,10 +124,13 @@ const loadHistory = async (cursor) => {
     // real 恢复（例如服务后来起来了）→ 重新允许 WS，避免 mock 分支把全局连接永久关掉
     setChatWsEnabled(true)
   } catch (e) {
-    if (!cursor) {
+    if (!cursor && import.meta.env.VITE_CHAT_DEMO === 'true') {
       messages.value = mockMessages(sessionId.value)
       mockMode.value = true
       setChatWsEnabled(false)
+    } else if (!cursor) {
+      setChatWsEnabled(true)
+      showToast('暂时无法加载聊天记录，正在重连')
     }
   }
 }
@@ -193,21 +196,41 @@ const onSend = () => {
   draft.value = ''
 }
 
-// WS 不可用时的兜底：3s 轮询历史，保证演示不白屏
+// 订阅恢复后从最新一页回溯到断线前游标，同时保留重连期间收到的实时消息。
+let syncing = false
+const syncMissed = async () => {
+  if (syncing || mockMode.value) return
+  syncing = true
+  const id = sessionId.value
+  const last = messages.value.at(-1)?.id
+  const missed = new Map()
+  let cursor
+  try {
+    for (;;) {
+      const params = cursor ? {limit:30,cursor} : {limit:30}
+      const page = await chatMessages(id, chatParams(identity.value, params))
+      if (sessionId.value !== id || !Array.isArray(page) || !page.length) break
+      for (const m of page) missed.set(String(m.id),m)
+      const oldest = page[0].id
+      if (!last || page.length<30 || cmpId(oldest,last)<=0 || (cursor && cmpId(oldest,cursor)>=0)) break
+      cursor=oldest
+    }
+    if (sessionId.value !== id) return
+    for(const m of messages.value) missed.set(String(m.id),m)
+    if (missed.size>messages.value.length) {
+      messages.value=[...missed.values()].sort((a,b)=>cmpId(a.id,b.id))
+      scrollBottom()
+      markRead()
+    }
+  } catch {
+    // 下次轮询重新获取，保留已显示的真实消息。
+  } finally { syncing=false }
+}
+
 const startPolling = () => {
   if (pollTimer || mockMode.value) return
   pollTimer = setInterval(async () => {
-    if (isChatWsConnected()) return
-    try {
-      const data = await chatMessages(sessionId.value, chatParams(identity.value, { limit: 30 }))
-      const list = Array.isArray(data) ? data : []
-      list.forEach((m) => {
-        if (!messages.value.some((x) => String(x.id) === String(m.id))) messages.value.push(m)
-      })
-      messages.value.sort((a, b) => cmpId(a.id, b.id))
-    } catch (e) {
-      /* silent */
-    }
+    if (!isChatWsConnected()) await syncMissed()
   }, 3000)
 }
 
@@ -222,7 +245,10 @@ onMounted(async () => {
 
   offState = onChatWsState((state) => {
     connState.value = state
-    if (state === 'connected') subscribeSession(sessionId.value, onIncoming)
+    if (state === 'connected') {
+      subscribeSession(sessionId.value, onIncoming)
+      syncMissed()
+    }
   })
 
   if (!mockMode.value) {
